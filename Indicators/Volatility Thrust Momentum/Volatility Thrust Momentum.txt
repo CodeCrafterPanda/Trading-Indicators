@@ -1,0 +1,61 @@
+//@version=5
+indicator("Volatility Thrust Momentum", overlay=true)
+
+_avg_vol = ta.sma(high - low, 10)
+_rsi9 = ta.rsi(close, 9)
+
+_prev_bearish_exhaustion = (close[1] < open[1]) and ((high[1] - low[1]) > 1.5 * _avg_vol[1]) and (_rsi9[1] < 35)
+_prev_bullish_exhaustion = (close[1] > open[1]) and ((high[1] - low[1]) > 1.5 * _avg_vol[1]) and (_rsi9[1] > 65)
+
+_midpoint = (high[1] + low[1]) / 2.0
+
+_cS_raw = _prev_bearish_exhaustion and (close > open) and (close > _midpoint)
+_pS_raw = _prev_bullish_exhaustion and (close < open) and (close < _midpoint)
+
+_ema50 = ta.ema(close, 50)
+plot(_ema50, color=color.blue, title="EMA 50", linewidth=2)
+
+var int _cld = 0
+bool _cC = false
+bool _pC = false
+
+if _cld <= 0
+    if _cS_raw
+        _cC := true
+        _cld := 5 
+    else if _pS_raw
+        _pC := true
+        _cld := 5
+else
+    _cld := _cld - 1 
+
+bool _dW_C = _cC[1] and close > open
+bool _dW_P = _pC[1] and close < open
+bool _iDW = _dW_C or _dW_P
+
+bool _dL_C = _cC[1] and close <= open
+bool _dL_P = _pC[1] and close >= open
+
+bool _mW_C = _dL_C[1] and close > open
+bool _mW_P = _dL_P[1] and close < open
+bool _iMW = _mW_C or _mW_P
+
+bool _mL_C = _dL_C[1] and close <= open
+bool _mL_P = _dL_P[1] and close >= open
+bool _iLF = _mL_C or _mL_P
+
+bool _iW = _iDW or _iMW
+
+int _lb = 300
+bool _iWd = (last_bar_index - bar_index) <= _lb
+
+_aV = ta.atr(14)
+_bG = _aV * 0.65
+
+plotshape(_iWd and _cC ? low - _bG : na, title="B_B", style=shape.labelup, location=location.absolute, color=color.new(#089981, 0), text="BUY", textcolor=color.white, size=size.normal)
+plotshape(_iWd and _pC ? high + _bG : na, title="S_B", style=shape.labeldown, location=location.absolute, color=color.new(#f23645, 0), text="SELL", textcolor=color.white, size=size.normal)
+
+plotchar(_iWd and _iW, title="W_T", char='✔️', location=location.abovebar, color=color.green, size=size.small)
+plotchar(_iWd and _iLF, title="L_C", char='✖️', location=location.abovebar, color=color.red, size=size.small)
+
+var table _tB = table.new(position.top_right, 2, 6, border_width=2, border_color=color.new(color.gray, 50), bgcolor=color.new(#000000, 0))

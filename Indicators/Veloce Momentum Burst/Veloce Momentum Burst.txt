@@ -1,0 +1,74 @@
+//@version=5
+indicator("Veloce Momentum Burst", overlay=true)
+
+_emaFast = ta.ema(close, 9)
+_smaSlow = ta.sma(close, 21)
+
+plot(_smaSlow, color=color.white, title="Slow Trend", linewidth=2)
+plot(_emaFast, color=color.yellow, title="Fast Trend", linewidth=1)
+
+_upperChannel = ta.highest(high, 3)[1]
+_lowerChannel = ta.lowest(low, 3)[1]
+_bullChannelBreak = close > _upperChannel
+_bearChannelBreak = close < _lowerChannel
+
+_roc = ta.roc(close, 3)
+_bullRoc = _roc > 0 and _roc > _roc[1]
+_bearRoc = _roc < 0 and _roc < _roc[1]
+
+_tr = high - low
+_atr10 = ta.atr(10)
+_volatilityFilter = _tr > 1.2 * _atr10
+
+_bullCounter = close[1] < open[1]
+_bearCounter = close[1] > open[1]
+
+_cS_raw = _bullChannelBreak and _bullRoc and _volatilityFilter and _bullCounter
+_pS_raw = _bearChannelBreak and _bearRoc and _volatilityFilter and _bearCounter
+
+var int _cld = 0
+bool _cC = false
+bool _pC = false
+
+if _cld <= 0
+    if _cS_raw
+        _cC := true
+        _cld := 5 
+    else if _pS_raw
+        _pC := true
+        _cld := 5
+else
+    _cld := _cld - 1 
+
+bool _dW_C = _cC[1] and close > open
+bool _dW_P = _pC[1] and close < open
+bool _iDW = _dW_C or _dW_P
+
+bool _dL_C = _cC[1] and close <= open
+bool _dL_P = _pC[1] and close >= open
+
+bool _mW_C = _dL_C[1] and close > open
+bool _mW_P = _dL_P[1] and close < open
+bool _iMW = _mW_C or _mW_P
+
+bool _mL_C = _dL_C[1] and close <= open
+bool _mL_P = _dL_P[1] and close >= open
+bool _iLF = _mL_C or _mL_P
+
+bool _iW = _iDW or _iMW
+
+int _lb = 300
+bool _iWd = (last_bar_index - bar_index) <= _lb
+
+_aV = ta.atr(14)
+_bG = _aV * 0.65
+
+barcolor(close > open ? #168674 : #a52a34)
+
+plotshape(_iWd and _cC ? low - _bG : na, title="B_B", style=shape.triangleup, location=location.absolute, color=color.new(#168674, 0), size=size.normal)
+plotshape(_iWd and _pC ? high + _bG : na, title="S_B", style=shape.triangledown, location=location.absolute, color=color.new(#a52a34, 0), size=size.normal)
+
+plotchar(_iWd and _iW, title="W_T", char='✔️', location=location.abovebar, color=color.green, size=size.small)
+plotchar(_iWd and _iLF, title="L_C", char='✖️', location=location.abovebar, color=color.red, size=size.small)
+
+var table _tB = table.new(position.top_right, 2, 6, border_width=2, border_color=color.new(color.gray, 50), bgcolor=color.new(#000000, 0))

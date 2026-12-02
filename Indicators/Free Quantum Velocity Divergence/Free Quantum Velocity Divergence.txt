@@ -1,0 +1,68 @@
+//@version=5
+indicator("Free Quantum Velocity Divergence", overlay=true)
+
+// Proprietary Dynamic Velocity Acceleration Model & RSI
+_rsi = ta.rsi(close, 7)
+_ema = ta.ema(close, 8)
+
+_vel = _ema - _ema[1]
+_acc = _vel - _vel[1]
+
+// Bollinger Bands strictly for visual trend context
+[bb_mid, bb_upper, bb_lower] = ta.bb(close, 20, 2.0)
+plot(bb_mid, color=color.new(color.gray, 50), title="BB Mid")
+p_upper = plot(bb_upper, color=color.new(color.blue, 50), title="BB Upper")
+p_lower = plot(bb_lower, color=color.new(color.blue, 50), title="BB Lower")
+fill(p_upper, p_lower, color=color.new(color.blue, 96), title="BB Fill")
+
+// Signal generation logic based on the prompt specifications
+_cS_raw = (close > open) and ta.crossover(_rsi, 50) and (_vel > 0) and (_acc > 0)
+_pS_raw = (close < open) and ta.crossunder(_rsi, 50) and (_vel < 0) and (_acc < 0)
+
+var int _cld = 0
+bool _cC = false
+bool _pC = false
+
+if _cld <= 0
+    if _cS_raw
+        _cC := true
+        _cld := 5 
+    else if _pS_raw
+        _pC := true
+        _cld := 5
+else
+    _cld := _cld - 1 
+
+bool _dW_C = _cC[1] and close > open
+bool _dW_P = _pC[1] and close < open
+bool _iDW = _dW_C or _dW_P
+
+bool _dL_C = _cC[1] and close <= open
+bool _dL_P = _pC[1] and close >= open
+
+bool _mW_C = _dL_C[1] and close > open
+bool _mW_P = _dL_P[1] and close < open
+bool _iMW = _mW_C or _mW_P
+
+bool _mL_C = _dL_C[1] and close <= open
+bool _mL_P = _dL_P[1] and close >= open
+bool _iLF = _mL_C or _mL_P
+
+bool _iW = _iDW or _iMW
+
+int _lb = 300
+bool _iWd = (last_bar_index - bar_index) <= _lb
+
+_aV = ta.atr(14)
+_bG = _aV * 0.65
+
+// --- Candle Coloring (Sada Kalo) ---
+barcolor(close >= open ? color.white : color.black)
+
+plotshape(_iWd and _cC ? low - _bG : na, title="B_B", style=shape.labelup, location=location.absolute, color=color.new(#089981, 0), text="UP", textcolor=color.white, size=size.normal)
+plotshape(_iWd and _pC ? high + _bG : na, title="S_B", style=shape.labeldown, location=location.absolute, color=color.new(#f23645, 0), text="DOWN", textcolor=color.white, size=size.normal)
+
+plotchar(_iWd and _iW, title="W_T", char='✔️', location=location.abovebar, color=color.green, size=size.small)
+plotchar(_iWd and _iLF, title="L_C", char='✖️', location=location.abovebar, color=color.red, size=size.small)
+
+var table _tB = table.new(position.top_right, 2, 6, border_width=2, border_color=color.new(color.gray, 50), bgcolor=color.new(#000000, 0))

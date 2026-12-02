@@ -1,0 +1,34 @@
+//@version=5
+indicator("EMA 200 + Supertrend Signal", overlay=true)
+
+// ─── INPUTS ───────────────────────────────────────────
+ema_len = input.int(200, "EMA Length")
+atr_period = input.int(12, "Supertrend ATR Period")
+atr_factor = input.float(3.0, "Supertrend Factor", step=0.1)
+
+// ─── EMA 200 ──────────────────────────────────────────
+ema200 = ta.ema(close, ema_len)
+plot(ema200, title="EMA 200", color=color.yellow, linewidth=2)
+
+// ─── SUPERTREND ───────────────────────────────────────
+[supertrend, direction] = ta.supertrend(atr_factor, atr_period)
+st_color = direction < 0 ? color.green : color.red
+plot(supertrend, title="Supertrend", color=st_color, linewidth=2)
+
+// ─── CONDITIONS ───────────────────────────────────────
+bull = direction < 0
+bear = direction > 0
+buy_signal = bull and close > ema200
+sell_signal = bear and close < ema200
+
+// ─── SIGNALS ──────────────────────────────────────────
+plotshape(buy_signal and not (bull[1] and close[1] > ema200[1]), title="BUY", style=shape.labelup, location=location.belowbar, color=color.green, textcolor=color.white, text="BUY", size=size.normal)
+
+plotshape(sell_signal and not (bear[1] and close[1] < ema200[1]), title="SELL", style=shape.labeldown, location=location.abovebar, color=color.red, textcolor=color.white, text="SELL", size=size.normal)
+
+// ─── ALERTS ───────────────────────────────────────────
+alertcondition(buy_signal and not (bull[1] and close[1] > ema200[1]), title="BUY Alert", message="EMA+ST: BUY Signal!")
+alertcondition(sell_signal and not (bear[1] and close[1] < ema200[1]), title="SELL Alert", message="EMA+ST: SELL Signal!")
+
+// ─── BG HIGHLIGHT ─────────────────────────────────────
+bgcolor(buy_signal ? color.new(color.green, 90) : sell_signal ? color.new(color.red, 90) : na)

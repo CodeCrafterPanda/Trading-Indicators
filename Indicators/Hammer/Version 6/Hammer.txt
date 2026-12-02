@@ -1,0 +1,13 @@
+//@version=6
+indicator("Hammer Pattern", overlay=true)
+
+// Candle components
+body = math.abs(close - open)
+upperShadow = high - math.max(open, close)
+lowerShadow = math.min(open, close) - low
+
+// Hammer logic
+isHammer = (lowerShadow > 2 * body) and (upperShadow < body) and (close > open)
+
+// Plot the result
+plotshape(isHammer, location=location.belowbar, color=color.green, style=shape.labelup, text="Hammer")

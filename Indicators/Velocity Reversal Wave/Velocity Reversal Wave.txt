@@ -1,0 +1,83 @@
+//@version=5
+indicator("Velocity Reversal Wave", overlay=true)
+
+// Inputs
+_roc_period = input.int(9, title="ROC Period")
+_ema_len = input.int(20, title="EMA Period")
+_sma_len = input.int(50, title="SMA Period")
+_bb_len = input.int(20, title="BB Period")
+_bb_mult = input.float(2.0, title="BB StdDev")
+
+// Core Calculations
+_roc = ta.roc(close, _roc_period)
+_atr = ta.atr(14)
+_vol_filter = (high - low) > (_atr * 1.2)
+
+// Indicators for Day 2 Visual Rules (1 EMA + 1 SMA)
+_ema = ta.ema(close, _ema_len)
+_sma = ta.sma(close, _sma_len)
+plot(_ema, color=color.new(#38bdf8, 0), title="EMA Trend", linewidth=2)
+plot(_sma, color=color.new(#fbbf24, 0), title="SMA Trend", linewidth=2)
+
+// Bollinger Bands (Strictly for visual reference, does not filter signals)
+[bb_basis, bb_upper, bb_lower] = ta.bb(close, _bb_len, _bb_mult)
+plot(bb_basis, color=color.new(color.gray, 60), title="BB Basis")
+p_upper = plot(bb_upper, color=color.new(color.gray, 80), title="BB Upper")
+p_lower = plot(bb_lower, color=color.new(color.gray, 80), title="BB Lower")
+fill(p_upper, p_lower, color=color.new(color.gray, 95), title="BB Background")
+
+// Custom Candle Coloring
+barcolor(close >= open ? #168674 : #a52a34)
+
+// Signal Logic
+_cS_raw = ta.crossover(_roc, 0) and _vol_filter and close > ta.highest(close[1], 5)
+_pS_raw = ta.crossunder(_roc, 0) and _vol_filter and close < ta.lowest(close[1], 5)
+
+// GAP & Execution System (Preserved)
+var int _cld = 0
+bool _cC = false
+bool _pC = false
+
+if _cld <= 0
+    if _cS_raw
+        _cC := true
+        _cld := 5 
+    else if _pS_raw
+        _pC := true
+        _cld := 5
+else
+    _cld := _cld - 1 
+
+// Win/Loss Tracking Engine (Preserved)
+bool _dW_C = _cC[1] and close > open
+bool _dW_P = _pC[1] and close < open
+bool _iDW = _dW_C or _dW_P
+
+bool _dL_C = _cC[1] and close <= open
+bool _dL_P = _pC[1] and close >= open
+
+bool _mW_C = _dL_C[1] and close > open
+bool _mW_P = _dL_P[1] and close < open
+bool _iMW = _mW_C or _mW_P
+
+bool _mL_C = _dL_C[1] and close <= open
+bool _mL_P = _dL_P[1] and close >= open
+bool _iLF = _mL_C or _mL_P
+
+bool _iW = _iDW or _iMW
+
+int _lb = 300
+bool _iWd = (last_bar_index - bar_index) <= _lb
+
+_aV = ta.atr(14)
+_bG = _aV * 0.65
+
+// Visual Signals (Day 2 Visual Rules: No Text, shape.triangleup/down, specific colors)
+plotshape(_iWd and _cC ? low - _bG : na, title="B_B", style=shape.triangleup, location=location.absolute, color=color.new(#168674, 0), size=size.normal)
+plotshape(_iWd and _pC ? high + _bG : na, title="S_B", style=shape.triangledown, location=location.absolute, color=color.new(#a52a34, 0), size=size.normal)
+
+plotchar(_iWd and _iW, title="W_T", char='✔️', location=location.abovebar, color=color.green, size=size.small)
+plotchar(_iWd and _iLF, title="L_C", char='✖️', location=location.abovebar, color=color.red, size=size.small)
+
+// Dashboard (Preserved)
+var table _tB = table.new(position.top_right, 2, 6, border_width=2, border_color=color.new(color.gray, 50), bgcolor=color.new(#000000, 0))

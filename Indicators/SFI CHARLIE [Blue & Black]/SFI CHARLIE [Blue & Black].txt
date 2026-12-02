@@ -1,0 +1,194 @@
+//@version=5
+indicator("SFI CHARLIE [Blue & Black]", overlay=true)
+
+// ==========================================
+// === Chart Background ===
+// ==========================================
+bgcolor(color.black)
+
+// Colors - Blue & Black Theme + Yellow Signals
+color mainBlue = #008cff
+color darkBlack = #000000
+color signalYellow = color.yellow
+
+// User Inputs
+Periods = input.int(10, title="ATR Period", minval=1)
+src = input.source(ohlc4, title="Source")
+Multiplier = input.float(1.7, title="ATR Multiplier")
+changeATR = input.bool(true, title="Use True ATR?")
+showsignals = input.bool(true, title="Show Buy/Sell Signals")
+highlighting = input.bool(true, title="Enable Trend Highlighting")
+
+// ATR Calculation
+atr2 = ta.sma(ta.tr, Periods)
+atr = changeATR ? ta.atr(Periods) : atr2
+
+// Trend Calculation
+var float up = na
+var float dn = na
+var int trend = 1
+
+up_temp = src - (Multiplier * atr)
+up1 = nz(up[1], up_temp)
+up := close[1] > up1 ? math.max(up_temp, up1) : up_temp
+
+dn_temp = src + (Multiplier * atr)
+dn1 = nz(dn[1], dn_temp)
+dn := close[1] < dn1 ? math.min(dn_temp, dn1) : dn_temp
+
+trend := nz(trend[1], trend)
+trend := trend == -1 and close > dn1 ? 1 : trend == 1 and close < up1 ? -1 : trend
+
+// Plotting Up/Down Trend Lines
+plot(trend == 1 ? up : na, title="Up Trend", style=plot.style_linebr, linewidth=2, color=mainBlue)
+plot(trend == 1 ? na : dn, title="Down Trend", style=plot.style_linebr, linewidth=2, color=darkBlack)
+
+// Buy/Sell Signals
+buySignal = trend == 1 and trend[1] == -1
+sellSignal = trend == -1 and trend[1] == 1
+
+// YELLOW ARROWS FOR SIGNALS
+plotshape(buySignal and showsignals ? up : na, title="Buy", text="BUY", style=shape.labelup, location=location.absolute, size=size.normal, color=signalYellow, textcolor=color.black)
+plotshape(sellSignal and showsignals ? dn : na, title="Sell", text="SELL", style=shape.labeldown, location=location.absolute, size=size.normal, color=signalYellow, textcolor=color.black)
+
+// --- FIX: Candle Coloring (Local Scope Fix) ---
+color barColor = na
+if highlighting
+    barColor := buySignal ? mainBlue : sellSignal ? darkBlack : trend == 1 ? color.new(mainBlue, 30) : trend == -1 ? color.new(darkBlack, 30) : na
+
+// barcolor সব সময় লাইনের শুরুতে থাকতে হবে
+barcolor(barColor)
+
+// Alerts
+alertcondition(buySignal, title="SFI Buy Alert", message="SFI Magic Indicator Buy @mahabubmt4!")
+alertcondition(sellSignal, title="SFI Sell Alert", message="SFI Magic Indicator Sell @mahabubmt4!")
+changeCond = trend != trend[1]
+alertcondition(changeCond, title="SFI Direction Change", message="SFI Magic Indicator has changed direction!")
+
+// ==========================================
+// === ATR Calculation for Profit Targets ===
+// ==========================================
+atr_length = 14
+atr_value = ta.atr(atr_length)
+atr_multiplier_1 = 1.0
+atr_multiplier_2 = 4.5
+atr_multiplier_3 = 7.0
+atr_multiplier_4 = 9.0
+atr_multiplier_5 = 11.0
+
+var float buy_entry_price = na
+var float sell_entry_price = na
+var bool buy_label_plotted_1 = false
+var bool buy_label_plotted_2 = false
+var bool buy_label_plotted_3 = false
+var bool buy_label_plotted_4 = false
+var bool buy_label_plotted_5 = false
+var bool sell_label_plotted_1 = false
+var bool sell_label_plotted_2 = false
+var bool sell_label_plotted_3 = false
+var bool sell_label_plotted_4 = false
+var bool sell_label_plotted_5 = false
+
+if buySignal
+    buy_entry_price := close
+    buy_label_plotted_1 := false
+    buy_label_plotted_2 := false
+    buy_label_plotted_3 := false
+    buy_label_plotted_4 := false
+    buy_label_plotted_5 := false
+
+if sellSignal
+    sell_entry_price := close
+    sell_label_plotted_1 := false
+    sell_label_plotted_2 := false
+    sell_label_plotted_3 := false
+    sell_label_plotted_4 := false
+    sell_label_plotted_5 := false
+
+if not na(buy_entry_price)
+    if not buy_label_plotted_1 and close >= buy_entry_price + (atr_multiplier_1 * atr_value)
+        label.new(bar_index, high, "Book1", color=mainBlue, size=size.tiny, style=label.style_label_down, yloc=yloc.abovebar, textcolor=color.black) 
+        buy_label_plotted_1 := true
+    if not buy_label_plotted_2 and close >= buy_entry_price + (atr_multiplier_2 * atr_value)
+        label.new(bar_index, high, "Book2", color=mainBlue, size=size.tiny, style=label.style_label_down, yloc=yloc.abovebar, textcolor=color.black) 
+        buy_label_plotted_2 := true
+    if not buy_label_plotted_3 and close >= buy_entry_price + (atr_multiplier_3 * atr_value)
+        label.new(bar_index, high, "Book3", color=mainBlue, size=size.tiny, style=label.style_label_down, yloc=yloc.abovebar, textcolor=color.black) 
+        buy_label_plotted_3 := true
+    if not buy_label_plotted_4 and close >= buy_entry_price + (atr_multiplier_4 * atr_value)
+        label.new(bar_index, high, "Book4", color=mainBlue, size=size.tiny, style=label.style_label_down, yloc=yloc.abovebar, textcolor=color.black) 
+        buy_label_plotted_4 := true
+    if not buy_label_plotted_5 and close >= buy_entry_price + (atr_multiplier_5 * atr_value)
+        label.new(bar_index, high, "Book5", color=mainBlue, size=size.tiny, style=label.style_label_down, yloc=yloc.abovebar, textcolor=color.black) 
+        buy_label_plotted_5 := true
+
+if not na(sell_entry_price)
+    if not sell_label_plotted_1 and close <= sell_entry_price - (atr_multiplier_1 * atr_value)
+        label.new(bar_index, low, "Book1", color=darkBlack, size=size.tiny, style=label.style_label_up, yloc=yloc.belowbar, textcolor=color.white) 
+        sell_label_plotted_1 := true
+    if not sell_label_plotted_2 and close <= sell_entry_price - (atr_multiplier_2 * atr_value)
+        label.new(bar_index, low, "Book2", color=darkBlack, size=size.tiny, style=label.style_label_up, yloc=yloc.belowbar, textcolor=color.white) 
+        sell_label_plotted_2 := true
+    if not sell_label_plotted_3 and close <= sell_entry_price - (atr_multiplier_3 * atr_value)
+        label.new(bar_index, low, "Book3", color=darkBlack, size=size.tiny, style=label.style_label_up, yloc=yloc.belowbar, textcolor=color.white) 
+        sell_label_plotted_3 := true
+    if not sell_label_plotted_4 and close <= sell_entry_price - (atr_multiplier_4 * atr_value)
+        label.new(bar_index, low, "Book4", color=darkBlack, size=size.tiny, style=label.style_label_up, yloc=yloc.belowbar, textcolor=color.white) 
+        sell_label_plotted_4 := true
+    if not sell_label_plotted_5 and close <= sell_entry_price - (atr_multiplier_5 * atr_value)
+        label.new(bar_index, low, "Book5", color=darkBlack, size=size.tiny, style=label.style_label_up, yloc=yloc.belowbar, textcolor=color.white) 
+        sell_label_plotted_5 := true
+
+// ==========================================
+// === TREND CALCULATIONS (MTF) ===
+// ==========================================
+hL_01 = request.security(syminfo.tickerid, "1", high)  
+lL_01 = request.security(syminfo.tickerid, "1", low)
+hL_02 = request.security(syminfo.tickerid, "5", high)  
+lL_02 = request.security(syminfo.tickerid, "5", low)
+hL_03 = request.security(syminfo.tickerid, "15", high)  
+lL_03 = request.security(syminfo.tickerid, "15", low)
+hL_04 = request.security(syminfo.tickerid, "60", high)  
+lL_04 = request.security(syminfo.tickerid, "60", low)
+hL_05 = request.security(syminfo.tickerid, "240", high)  
+lL_05 = request.security(syminfo.tickerid, "240", low)
+hL_06 = request.security(syminfo.tickerid, "D", high)  
+lL_06 = request.security(syminfo.tickerid, "D", low)
+
+f_signal(highLevel, lowLevel) =>
+    uptrendSignal = high > highLevel
+    downtrendSignal = low < lowLevel
+    var bool inUptrend = na
+    inUptrend := uptrendSignal[1] ? true : downtrendSignal[1] ? false : nz(inUptrend[1], false)
+    inDowntrend = not inUptrend
+    [uptrendSignal, downtrendSignal, inUptrend, inDowntrend]
+
+[uptrendSignal1, downtrendSignal1, inUptrend1, inDowntrend1] = f_signal(hL_01, lL_01)
+[uptrendSignal2, downtrendSignal2, inUptrend2, inDowntrend2] = f_signal(hL_02, lL_02)
+[uptrendSignal3, downtrendSignal3, inUptrend3, inDowntrend3] = f_signal(hL_03, lL_03)
+[uptrendSignal4, downtrendSignal4, inUptrend4, inDowntrend4] = f_signal(hL_04, lL_04)
+[uptrendSignal5, downtrendSignal5, inUptrend5, inDowntrend5] = f_signal(hL_05, lL_05)
+[uptrendSignal6, downtrendSignal6, inUptrend6, inDowntrend6] = f_signal(hL_06, lL_06)
+
+// ==========================================
+// === TREND TABLE PLOTTING ===
+// ==========================================
+var table trendTable = table.new(position.bottom_right, 6, 1, border_width=1, border_color=darkBlack)
+
+f_fillCell(_column, _row, _cellText, _c_color, _bg_color) =>
+    table.cell(trendTable, _column, _row, _cellText, bgcolor=_bg_color, text_color=_c_color, width=6)
+    
+glyph1 = inUptrend1 ? '▲ ' : '▼ ' 
+glyph2 = inUptrend2 ? '▲ ' : '▼ ' 
+glyph3 = inUptrend3 ? '▲ ' : '▼ ' 
+glyph4 = inUptrend4 ? '▲ ' : '▼ ' 
+glyph5 = inUptrend5 ? '▲ ' : '▼ ' 
+glyph6 = inUptrend6 ? '▲ ' : '▼ ' 
+
+if barstate.islast
+    f_fillCell(0, 0, glyph1 + "1m", inUptrend1 ? darkBlack : color.white, inUptrend1 ? mainBlue : darkBlack)
+    f_fillCell(1, 0, glyph2 + "5m", inUptrend2 ? darkBlack : color.white, inUptrend2 ? mainBlue : darkBlack)
+    f_fillCell(2, 0, glyph3 + "15m", inUptrend2 ? darkBlack : color.white, inUptrend3 ? mainBlue : darkBlack)
+    f_fillCell(3, 0, glyph4 + "1H", inUptrend2 ? darkBlack : color.white, inUptrend4 ? mainBlue : darkBlack)
+    f_fillCell(4, 0, glyph5 + "4H", inUptrend2 ? darkBlack : color.white, inUptrend5 ? mainBlue : darkBlack)
+    f_fillCell(5, 0, glyph6 + "1D", inUptrend2 ? darkBlack : color.white, inUptrend6 ? mainBlue : darkBlack)

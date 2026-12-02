@@ -1,0 +1,18 @@
+//@version=6
+indicator("Bullish Engulfing Pattern", overlay=true)
+
+// Previous and current candle components
+prevOpen = open[1]
+prevClose = close[1]
+currOpen = open
+currClose = close
+
+// Bullish Engulfing conditions
+isBearishPrev = prevClose < prevOpen
+isBullishCurr = currClose > currOpen
+bodyEngulfed = (currOpen < prevClose) and (currClose > prevOpen)
+
+bullishEngulfing = isBearishPrev and isBullishCurr and bodyEngulfed
+
+// Plot signal on chart
+plotshape(bullishEngulfing, location=location.belowbar, style=shape.labelup, color=color.green, text="Engulf")

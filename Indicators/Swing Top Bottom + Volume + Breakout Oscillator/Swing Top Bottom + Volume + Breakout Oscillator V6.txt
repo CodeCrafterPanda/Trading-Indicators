@@ -1,0 +1,166 @@
+//@version=6
+indicator("Swing Top/Bottom + Volume + Breakout Oscillator", overlay=true, max_labels_count=500)
+
+// === INPUTS ===
+pivotLen     = input.int(10, "Pivot Lookback (each side)", minval=2)
+volLookback  = input.int(20, "Volume Avg Lookback")
+volSpikeMult = input.float(2.5, "Volume Spike Multiplier")
+showVolLbl   = input.bool(true, "Show Volume Labels")
+volMinGap    = input.int(8, "Min Bars Between Volume Labels", minval=1)
+showTrendLn  = input.bool(true, "Show Trend Zigzag Lines")
+
+showSR       = input.bool(true, "Show Support/Resistance Levels")
+srMaxLevels  = input.int(6, "Max S/R Levels to Keep", minval=1, maxval=20)
+srTouchTol   = input.float(0.05, "Level Merge Tolerance (%)", minval=0.01, step=0.01)
+
+// === PIVOTS (alternating swing structure - only keeps the most extreme TOP/BOTTOM per leg) ===
+ph = ta.pivothigh(high, pivotLen, pivotLen)
+pl = ta.pivotlow(low, pivotLen, pivotLen)
+
+var float pendingPrice   = float(na)
+var int   pendingBar     = int(na)
+var label pendingLabel   = na
+var string pendingType   = string(na)  // "high" or "low" - type of the in-progress swing leg
+
+var float confirmedPrice = float(na)
+var int   confirmedBar   = int(na)
+
+// --- handle a new pivot HIGH ---
+if not na(ph)
+    if na(pendingType) or pendingType == "high"
+        // still inside the same up-leg -> keep only the most extreme high
+        if na(pendingPrice) or ph > pendingPrice
+            if not na(pendingLabel)
+                label.delete(pendingLabel)
+            pendingPrice := ph
+            pendingBar   := bar_index[pivotLen]
+            pendingType  := "high"
+            pendingLabel := label.new(pendingBar, ph, "TOP", style=label.style_label_down, color=color.red, textcolor=color.white, size=size.small, yloc=yloc.abovebar)
+    else
+        // direction flipped from low to high -> lock in the previous low pivot
+        if showTrendLn and not na(confirmedPrice)
+            line.new(confirmedBar, confirmedPrice, pendingBar, pendingPrice, color=color.blue, width=1)
+        confirmedPrice := pendingPrice
+        confirmedBar   := pendingBar
+        pendingPrice := ph
+        pendingBar   := bar_index[pivotLen]
+        pendingType  := "high"
+        pendingLabel := label.new(pendingBar, ph, "TOP", style=label.style_label_down, color=color.red, textcolor=color.white, size=size.small, yloc=yloc.abovebar)
+
+// --- handle a new pivot LOW ---
+if not na(pl)
+    if na(pendingType) or pendingType == "low"
+        // still inside the same down-leg -> keep only the most extreme low
+        if na(pendingPrice) or pl < pendingPrice
+            if not na(pendingLabel)
+                label.delete(pendingLabel)
+            pendingPrice := pl
+            pendingBar   := bar_index[pivotLen]
+            pendingType  := "low"
+            pendingLabel := label.new(pendingBar, pl, "BOTTOM", style=label.style_label_up, color=color.green, textcolor=color.white, size=size.small, yloc=yloc.belowbar)
+    else
+        // direction flipped from high to low -> lock in the previous high pivot
+        if showTrendLn and not na(confirmedPrice)
+            line.new(confirmedBar, confirmedPrice, pendingBar, pendingPrice, color=color.blue, width=1)
+        confirmedPrice := pendingPrice
+        confirmedBar   := pendingBar
+        pendingPrice := pl
+        pendingBar   := bar_index[pivotLen]
+        pendingType  := "low"
+        pendingLabel := label.new(pendingBar, pl, "BOTTOM", style=label.style_label_up, color=color.green, textcolor=color.white, size=size.small, yloc=yloc.belowbar)
+
+// === SUPPORT / RESISTANCE LEVELS ===
+var array<float> srLevels = array.new<float>()
+var array<line>  srLines  = array.new<line>()
+var array<label> srLabels = array.new<label>()
+
+addSRLevel(price, isRes) =>
+    // check if a similar level already exists (merge within tolerance)
+    dup = false
+    if array.size(srLevels) > 0
+        for i = 0 to array.size(srLevels) - 1
+            lvl = array.get(srLevels, i)
+            if math.abs(price - lvl) / lvl * 100 <= srTouchTol
+                dup := true
+                // extend existing line to current bar
+                ln = array.get(srLines, i)
+                line.set_x2(ln, bar_index)
+    if not dup
+        col = isRes ? color.new(color.red, 40) : color.new(color.teal, 40)
+        newLine = line.new(bar_index[pivotLen], price, bar_index, price, color=col, width=1, style=line.style_dashed, extend=extend.none)
+        newLabel = label.new(bar_index, price, str.tostring(price, format.mintick), style=label.style_label_left, color=color.new(color.white, 100), textcolor=col, size=size.tiny)
+        array.push(srLevels, price)
+        array.push(srLines, newLine)
+        array.push(srLabels, newLabel)
+        // trim oldest if over max
+        if array.size(srLevels) > srMaxLevels
+            array.shift(srLevels)
+            oldLine = array.shift(srLines)
+            oldLabel = array.shift(srLabels)
+            line.delete(oldLine)
+            label.delete(oldLabel)
+
+if showSR
+    if not na(ph)
+        addSRLevel(ph, true)
+    if not na(pl)
+        addSRLevel(pl, false)
+
+    // extend all active level lines to the current bar and drop broken ones
+    if (barstate.islast or bar_index % 5 == 0) and array.size(srLevels) > 0
+        for i = array.size(srLevels) - 1 to 0
+            lvl = array.get(srLevels, i)
+            ln  = array.get(srLines, i)
+            lb  = array.get(srLabels, i)
+            broken = (close > lvl and open < lvl) or (close < lvl and open > lvl)
+            if broken
+                line.delete(ln)
+                label.delete(lb)
+                array.remove(srLevels, i)
+                array.remove(srLines, i)
+                array.remove(srLabels, i)
+            else
+                line.set_x2(ln, bar_index)
+                label.set_x(lb, bar_index)
+
+// === VOLUME SPIKE LABELS ===
+avgVol = ta.sma(volume, volLookback)
+isSpike = volume > avgVol * volSpikeMult
+
+formatVol(v) =>
+    v >= 1000000 ? str.tostring(v / 1000000, "#.###") + "M" : str.tostring(v / 1000, "#.#") + "K"
+
+var int lastVolLabelBar = int(na)
+canShowVolLabel = na(lastVolLabelBar) or (bar_index - lastVolLabelBar >= volMinGap)
+
+if showVolLbl and isSpike and canShowVolLabel
+    label.new(bar_index, high, formatVol(volume), style=label.style_label_down, color=color.new(color.gray, 70), textcolor=color.silver, size=size.tiny, yloc=yloc.abovebar)
+    lastVolLabelBar := bar_index
+
+// === BREAKOUT / REVERSAL DETECTION ===
+emaFast = ta.ema(close, 20)
+emaSlow = ta.ema(close, 50)
+bullBreak = ta.crossover(close, emaFast) and close > emaSlow
+bearBreak = ta.crossunder(close, emaFast) and close < emaSlow
+
+if bullBreak
+    label.new(bar_index, low, "Breakout", style=label.style_label_up, color=color.new(color.blue, 0), textcolor=color.white, size=size.tiny)
+if bearBreak
+    label.new(bar_index, high, "Reversal", style=label.style_label_down, color=color.new(color.orange, 0), textcolor=color.white, size=size.tiny)
+
+plot(emaFast, "EMA20", color=color.yellow)
+plot(emaSlow, "EMA50", color=color.black)
+
+// === OSCILLATOR (separate pane) ===
+fastLen = input.int(12, "Osc Fast Length")
+slowLen = input.int(26, "Osc Slow Length")
+sigLen  = input.int(9, "Osc Signal Length")
+
+fastMA = ta.ema(close, fastLen)
+slowMA = ta.ema(close, slowLen)
+oscLine = fastMA - slowMA
+sigLine = ta.ema(oscLine, sigLen)
+hist    = oscLine - sigLine
+
+plot(oscLine, "Osc", color=color.blue, display=display.pane)
+plot(sigLine, "Signal", color=color.orange, display=display.pane)

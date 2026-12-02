@@ -1,0 +1,31 @@
+//@version=5
+indicator("EMA 20/50/100/200 + Volume Dots (Enhanced)", overlay=true)
+
+// === EMAs ===
+ema20 = ta.ema(close, 20)
+ema50 = ta.ema(close, 50)
+ema100 = ta.ema(close, 100)
+ema200 = ta.ema(close, 200)
+
+plot(ema20, title="EMA 20", color=color.orange, linewidth=1)
+plot(ema50, title="EMA 50", color=color.blue, linewidth=1)
+plot(ema100, title="EMA 100", color=color.purple, linewidth=1)
+plot(ema200, title="EMA 200", color=color.red, linewidth=2)
+
+// === Volume Logic ===
+maxVol = ta.highest(volume, 100)
+volRatio = volume / maxVol
+
+// Dot color by volume strength
+dotColor = volRatio > 0.8 ? color.red :
+           volRatio > 0.5 ? color.orange :
+           volRatio > 0.3 ? color.yellow : color.green
+
+// Base position for the first dot (slightly below candle)
+baseY = low - syminfo.mintick * 10
+
+// Simulate multiple dots by stacking them vertically
+plot(baseY,               title="Volume Dot 1", style=plot.style_circles, color=volRatio > 0.2 ? dotColor : na, linewidth=3)
+plot(baseY - 0.1,         title="Volume Dot 2", style=plot.style_circles, color=volRatio > 0.4 ? dotColor : na, linewidth=3)
+plot(baseY - 0.2,         title="Volume Dot 3", style=plot.style_circles, color=volRatio > 0.6 ? dotColor : na, linewidth=4)
+plot(baseY - 0.3,         title="Volume Dot 4", style=plot.style_circles, color=volRatio > 0.8 ? dotColor : na, linewidth=5)

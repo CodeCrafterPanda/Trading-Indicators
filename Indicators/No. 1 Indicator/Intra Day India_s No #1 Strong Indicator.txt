@@ -1,0 +1,18 @@
+//@version=6
+indicator("No. 1 Indicator", overlay=true)
+
+// Define EMAs
+ema9 = ta.ema(close, 9)
+ema21 = ta.ema(close, 21)
+
+// Plot EMAs
+plot(ema9, title="Graph A", color=color.orange)
+plot(ema21, title="Graph B", color=color.blue)
+
+// Buy and Sell Conditions
+buySignal = ta.crossover(ema9, ema21)
+sellSignal = ta.crossunder(ema9, ema21)
+
+// Plot Buy and Sell Arrows on Chart
+plotshape(buySignal, title="Buy Signal", location=location.belowbar, color=color.green, style=shape.labelup, size=size.small)
+plotshape(sellSignal, title="Sell Signal", location=location.abovebar, color=color.red, style=shape.labeldown, size=size.small)

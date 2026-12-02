@@ -1,0 +1,63 @@
+//@version=5
+indicator("Kinetic Wave Momentum Oscillation", overlay=true)
+
+// Visual Indicator: VWAP
+_vwapVal = ta.vwap
+plot(_vwapVal, color=color.yellow, title="VWAP", linewidth=1)
+
+// Candle Color Rules
+barcolor(close > open ? color.new(#10cfaf, 0) : color.new(#f13f7a, 0))
+
+// Vortex Velocity Divergence (VVD) Strategy Logic
+_atr14 = ta.atr(14)
+_km = (close - close[7]) / _atr14
+_vsl = ta.wma(_km, 3)
+_sma15 = ta.sma(close, 15)
+
+_cS_raw = ta.crossover(_km, _vsl) and _km < -0.3 and _vsl < -0.3 and close > _sma15 and close > open
+_pS_raw = ta.crossunder(_km, _vsl) and _km > 0.3 and _vsl > 0.3 and close < _sma15 and close < open
+
+var int _cld = 0
+bool _cC = false
+bool _pC = false
+
+if _cld <= 0
+    if _cS_raw
+        _cC := true
+        _cld := 5 
+    else if _pS_raw
+        _pC := true
+        _cld := 5
+else
+    _cld := _cld - 1 
+
+bool _dW_C = _cC[1] and close > open
+bool _dW_P = _pC[1] and close < open
+bool _iDW = _dW_C or _dW_P
+
+bool _dL_C = _cC[1] and close <= open
+bool _dL_P = _pC[1] and close >= open
+
+bool _mW_C = _dL_C[1] and close > open
+bool _mW_P = _dL_P[1] and close < open
+bool _iMW = _mW_C or _mW_P
+
+bool _mL_C = _dL_C[1] and close <= open
+bool _mL_P = _dL_P[1] and close >= open
+bool _iLF = _mL_C or _mL_P
+
+bool _iW = _iDW or _iMW
+
+int _lb = 300
+bool _iWd = (last_bar_index - bar_index) <= _lb
+
+_aV = ta.atr(14)
+_bG = _aV * 0.65
+
+plotshape(_iWd and _cC ? low - _bG : na, title="B_B", style=shape.labelup, location=location.absolute, color=color.new(#10cfaf, 0), text="BUY ENTRY", textcolor=color.white, size=size.normal)
+plotshape(_iWd and _pC ? high + _bG : na, title="S_B", style=shape.labeldown, location=location.absolute, color=color.new(#f13f7a, 0), text="SELL ENTRY", textcolor=color.white, size=size.normal)
+
+plotchar(_iWd and _iW, title="W_T", char='✔️', location=location.abovebar, color=color.green, size=size.small)
+plotchar(_iWd and _iLF, title="L_C", char='✖️', location=location.abovebar, color=color.red, size=size.small)
+
+var table _tB = table.new(position.top_right, 2, 6, border_width=2, border_color=color.new(color.gray, 50), bgcolor=color.new(#000000, 0))

@@ -1,0 +1,38 @@
+//@version=3
+
+study("paid buy sell", shorttitle="paid buy sell", overlay=true)
+start = input(title="Start", type=float, step=0.00005, defval=0.00705)
+increment = input(title="Increment", type=float, step=0.00005, defval=0.00215)
+maximum = input(title="Maximum", type=float, step=0.01, defval=0.06)
+width = input(title="Point Width", type=integer, minval=1, defval=20)
+highlightStartPoints = input(title="Highlight Start Points ?", defval=true)
+
+psar = sar(start, increment, maximum)
+dir = psar < close ? 1 : -1
+
+psarColor = psar < close ? #3388bb : #fdcc02
+
+
+plotshape(dir == 1 and dir[1] == -1 and highlightStartPoints ? psar : na, title="Buy", style=shape.labelup, location=location.belowbar, size=size.normal, text="Buy", transp=0, textcolor = white, color=green, transp=0)
+plotshape(dir == -1 and dir[1] == 1 and highlightStartPoints ? psar : na, title="Sell", style=shape.labeldown, location=location.abovebar, size=size.normal, text="Sell", transp=0, textcolor = white, color=red, transp=0)
+
+barcolor(dir == 1 ? green: red)
+Buy = psar < close ? 1 : na
+Sell = psar < close ? na : -1
+
+changeCond = dir != dir[1]
+alertcondition(dir == 1 and dir[1] == -1 and highlightStartPoints ? psar : na, title="Buy", message="buy!")
+alertcondition(dir == 1 and dir[1] == -1 and highlightStartPoints ? psar : na, title="Buy", message="buy!")
+alertcondition(dir == 1 and dir[1] == -1 and highlightStartPoints ? psar : na, title="Buy", message="buy!")
+alertcondition(dir == -1 and dir[1] == 1 and highlightStartPoints ? psar : na, title="Sell", message="sell!")
+
+ema1 = input(8, minval=1, maxval=300, title="EMA UpTrend")
+ema2 = input(20, minval=1, maxval=300, title="EMA UpTrend")
+
+shema = input(true, title="Show EMA Trend is Based On?")
+usedEma1 = ema(close, ema1)
+usedEma2 = ema(close, ema2)
+col1 = hlc3  >= usedEma1 ? lime : hlc3  < usedEma1 ? red : white
+col2 = hlc3  >= usedEma2 ? lime : hlc3  < usedEma2 ? red : white
+plot(shema and usedEma1 ? usedEma1 : na, title="EMA", style=line, linewidth=2, color=col1)
+plot(shema and usedEma2 ? usedEma2 : na, title="EMA", style=line, linewidth=2, color=col2)

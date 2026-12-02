@@ -1,0 +1,131 @@
+//@version=6
+indicator("🧠 ProMA+TP/SL", overlay=true)
+
+// === MARKET & STRATEGY TYPE ===
+marketType = input.string("Stock Market (India)", "Market Type", options=["Stock Market (India)", "Crypto"])
+rawStyleOpt = input.string("Intraday", "Strategy Type", options=["Scalping", "Intraday", "Swing", "Positional"])
+
+// === Disable Scalping for Indian Market ===
+styleOpt = (marketType == "Stock Market (India)" and rawStyleOpt == "Scalping") ? "Intraday" : rawStyleOpt
+warnScalp = (marketType == "Stock Market (India)" and rawStyleOpt == "Scalping")
+
+// === MA LENGTHS BASED ON STRATEGY TYPE ===
+fastLen = switch styleOpt
+    "Scalping"   => 5
+    "Intraday"   => 10
+    "Swing"      => 20
+    "Positional" => 20
+
+midLen = switch styleOpt
+    "Scalping"   => 13
+    "Intraday"   => 20
+    "Swing"      => 50
+    "Positional" => 50
+
+slowLen = switch styleOpt
+    "Scalping"   => 21
+    "Intraday"   => 50
+    "Swing"      => 100
+    "Positional" => 200
+
+// === MA TYPE SELECTION ===
+maType = input.string("EMA", "MA Type", options=["EMA", "SMA"])
+
+// === DEFAULT TP & SL BASED ON STRATEGY TYPE ===
+[defaultTP, defaultSL] = switch styleOpt
+    "Scalping"   => [0.3, 0.2]
+    "Intraday"   => [0.5, 0.3]
+    "Swing"      => [1.5, 1.0]
+    "Positional" => [3.0, 1.5]
+
+// === USER CUSTOM TP/SL OVERRIDE ===
+useCustomTPSL = input.bool(false, "Custom TP/SL?")
+customTP = input.float(0.5, "Custom TP %", step=0.1)
+customSL = input.float(0.3, "Custom SL %", step=0.1)
+
+tpPerc = useCustomTPSL ? customTP : defaultTP
+slPerc = useCustomTPSL ? customSL : defaultSL
+
+// === MARKET SESSION TIME ===
+inSession = marketType == "Crypto" ? true : (hour > 9 or (hour == 9 and minute >= 15)) and (hour < 15 or (hour == 15 and minute <= 15))
+
+// === MA FUNCTION ===
+ma(src, len) =>
+    maType == "EMA" ? ta.ema(src, len) : ta.sma(src, len)
+
+// === CALCULATE MAs ===
+fastMA = ma(close, fastLen)
+midMA  = ma(close, midLen)
+slowMA = ma(close, slowLen)
+
+// === TREND STATE DETECTION ===
+bullish = fastMA > midMA and midMA > slowMA
+bearish = fastMA < midMA and midMA < slowMA
+
+// === TREND MEMORY & SIGNAL FLAG ===
+var string lastTrend = "neutral"
+var bool longSignal = false
+var bool shortSignal = false
+
+// Reset signals each bar
+longSignal := false
+shortSignal := false
+
+// Detect new trend shift
+if bullish and lastTrend != "bullish" and inSession
+    longSignal := true
+    lastTrend := "bullish"
+
+if bearish and lastTrend != "bearish" and inSession
+    shortSignal := true
+    lastTrend := "bearish"
+    
+// === SIGNAL PLOTS ===
+plotshape(longSignal, location=location.belowbar, style=shape.triangleup, color=color.lime, size=size.small, title="Buy Signal")
+plotshape(shortSignal, location=location.abovebar, style=shape.triangledown, color=color.red, size=size.small, title="Sell Signal")
+
+// === TP/SL & R:R ZONES ===
+var line entryLine = na
+var line tpLine    = na
+var line slLine    = na
+var label entryLbl = na
+var label tpLbl    = na
+var label slLbl    = na
+var label rrLbl    = na
+
+if (longSignal or shortSignal)
+    entry = close
+    tp    = longSignal ? entry * (1 + tpPerc / 100) : entry * (1 - tpPerc / 100)
+    sl    = longSignal ? entry * (1 - slPerc / 100) : entry * (1 + slPerc / 100)
+    rr    = math.abs(tp - entry) / math.abs(entry - sl)
+
+    // Clear previous
+    line.delete(entryLine)
+    line.delete(tpLine)
+    line.delete(slLine)
+    label.delete(entryLbl)
+    label.delete(tpLbl)
+    label.delete(slLbl)
+    label.delete(rrLbl)
+
+    // Draw lines & labels
+    entryLine := line.new(bar_index, entry, bar_index + 20, entry, color=color.gray, width=2)
+    tpLine    := line.new(bar_index, tp, bar_index + 20, tp, color=color.green, width=2)
+    slLine    := line.new(bar_index, sl, bar_index + 20, sl, color=color.red, width=2)
+
+    entryLbl := label.new(bar_index + 20, entry, "📌 Entry\n" + str.tostring(entry, format.mintick), style=label.style_label_left, color=color.gray, textcolor=color.white)
+    tpLbl    := label.new(bar_index + 20, tp, "🎯 TP\n" + str.tostring(tp, format.mintick) + " (" + str.tostring(tpPerc) + "%)", style=label.style_label_left, color=color.green, textcolor=color.white)
+    slLbl    := label.new(bar_index + 20, sl, "🛑 SL\n" + str.tostring(sl, format.mintick) + " (" + str.tostring(slPerc) + "%)", style=label.style_label_left, color=color.red, textcolor=color.white)
+    rrLbl    := label.new(bar_index + 10, entry, "R:R = " + str.tostring(rr, "#.##"), style=label.style_label_down, color=color.black, textcolor=color.yellow)
+
+// === WARNING LABEL FOR SCALPING LOCK ===
+var label warnLabel = na
+if warnScalp and na(warnLabel)
+    warnLabel := label.new(bar_index, high, "⚠️ 'Scalping' is disabled for Indian Market.\nUsing 'Intraday' instead.",style=label.style_label_down, textcolor=color.white, color=color.orange, size=size.normal)
+
+if not warnScalp and not na(warnLabel)
+    label.delete(warnLabel)
+    warnLabel := na
+
+// === CANDLE COLOR ===
+barcolor(bullish ? color.green : bearish ? color.red : color.yellow)

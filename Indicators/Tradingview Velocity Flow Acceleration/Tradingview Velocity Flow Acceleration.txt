@@ -1,0 +1,80 @@
+//@version=5
+indicator("Tradingview Velocity Flow Acceleration", overlay=true)
+
+// Visual Rules (Day 2): Candle Color
+barcolor(close > open ? #168674 : #a52a34)
+
+// Visual Rules (Day 2): 1 EMA + 1 SMA
+_ema = ta.ema(close, 9)
+_sma = ta.sma(close, 21)
+plot(_ema, color=color.yellow, title="EMA 9", linewidth=1)
+plot(_sma, color=color.white, title="SMA 21", linewidth=2)
+
+// Indicators for Strategy Logic
+_rsi7 = ta.rsi(close, 7)
+[plusDI, minusDI, adxValue] = ta.dmi(14, 14)
+
+// 1. Price Structure Breakout
+highestClose3 = ta.highest(close, 3)[1]
+lowestClose3 = ta.lowest(close, 3)[1]
+
+// Buy Conditions (Long Entry)
+priceBreakoutBuy = close > highestClose3
+trendConfirmBuy = adxValue > 25 and plusDI > minusDI
+momentumCorridorBuy = _rsi7 >= 45 and _rsi7 <= 65
+candleDirectionBuy = close > open
+
+_cS_raw = priceBreakoutBuy and trendConfirmBuy and momentumCorridorBuy and candleDirectionBuy
+
+// Sell Conditions (Short Entry)
+priceBreakoutSell = close < lowestClose3
+trendConfirmSell = adxValue > 25 and minusDI > plusDI
+momentumCorridorSell = _rsi7 >= 35 and _rsi7 <= 55
+candleDirectionSell = close < open
+
+_pS_raw = priceBreakoutSell and trendConfirmSell and momentumCorridorSell and candleDirectionSell
+
+// Keep unchanged gap and win/loss tracking logic
+var int _cld = 0
+bool _cC = false
+bool _pC = false
+
+if _cld <= 0
+    if _cS_raw
+        _cC := true
+        _cld := 5 
+    else if _pS_raw
+        _pC := true
+        _cld := 5
+else
+    _cld := _cld - 1 
+
+bool _dW_C = _cC[1] and close > open
+bool _dW_P = _pC[1] and close < open
+bool _iDW = _dW_C or _dW_P
+
+bool _dL_C = _cC[1] and close <= open
+bool _dL_P = _pC[1] and close >= open
+
+bool _mW_C = _dL_C[1] and close > open
+bool _mW_P = _dL_P[1] and close < open
+bool _iMW = _mW_C or _mW_P
+
+bool _mL_C = _dL_C[1] and close <= open
+bool _mL_P = _dL_P[1] and close >= open
+bool _iLF = _mL_C or _mL_P
+
+bool _iW = _iDW or _iMW
+
+int _lb = 300
+bool _iWd = (last_bar_index - bar_index) <= _lb
+
+// Visual Rules (Day 2): Signal Text: None (shape.triangleup/down)
+plotshape(_iWd and _cC ? low : na, title="B_B", style=shape.triangleup, location=location.belowbar, color=color.new(#168674, 0), size=size.normal)
+plotshape(_iWd and _pC ? high : na, title="S_B", style=shape.triangledown, location=location.abovebar, color=color.new(#a52a34, 0), size=size.normal)
+
+plotchar(_iWd and _iW, title="W_T", char='✔️', location=location.abovebar, color=color.green, size=size.small)
+plotchar(_iWd and _iLF, title="L_C", char='✖️', location=location.abovebar, color=color.red, size=size.small)
+
+// Keep unchanged Dashboard and Telegram Info
+var table _tB = table.new(position.top_right, 2, 6, border_width=2, border_color=color.new(color.gray, 50), bgcolor=color.new(#000000, 0))

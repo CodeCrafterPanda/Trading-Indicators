@@ -1,0 +1,38 @@
+//@version=6
+strategy("DMA Crossover with 1% Wait Before Buy", overlay=true, default_qty_type=strategy.percent_of_equity, default_qty_value=100)
+
+// === Inputs ===
+confirmationPercent = input.float(1.0, title="Wait for Price % Increase After Crossover", minval=0.1)
+stopLossPercent = input.float(1.0, title="Stop Loss %", minval=0.1)
+
+// === Moving Averages ===
+dma20 = ta.sma(close, 20)
+dma50 = ta.sma(close, 50)
+
+// === Plot ===
+plot(dma20, title="DMA 20", color=color.orange, linewidth=2)
+plot(dma50, title="DMA 50", color=color.blue, linewidth=2)
+
+// === Track crossover candle close ===
+crossUp = ta.crossover(dma20, dma50)
+var float crossPrice = na
+if (crossUp)
+    crossPrice := close
+
+// === Wait until price has moved up 1% from crossover candle close ===
+priceConfirmed = not na(crossPrice) and close >= crossPrice * (1 + confirmationPercent / 100)
+
+// === Entry Condition ===
+longCondition = priceConfirmed and strategy.position_size == 0
+
+// === Exit Conditions ===
+stopLossLevel = strategy.opentrades.entry_price(0) * (1 - stopLossPercent / 100)
+exitBySL = close <= stopLossLevel
+exitByCrossDown = ta.crossunder(dma20, dma50)
+
+// === Strategy Logic ===
+if (longCondition)
+    strategy.entry("Buy", strategy.long)
+
+if (exitBySL or exitByCrossDown)
+    strategy.close("Buy")

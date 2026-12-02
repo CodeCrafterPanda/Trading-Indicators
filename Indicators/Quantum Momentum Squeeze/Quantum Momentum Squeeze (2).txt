@@ -1,0 +1,68 @@
+//@version=5
+indicator("Quantum Momentum Squeeze", overlay=true)
+
+// Volatility and Indicators for Strategy logic
+_emaFast = ta.ema(close, 8)
+_emaSlow = ta.ema(close, 21)
+_rsi13 = ta.rsi(close, 13)
+_atr14 = ta.atr(14)
+_range = high - low
+
+// Day 2 Visuals: 1 EMA + 1 SMA Plots
+_emaVis = ta.ema(close, 8)
+_smaVis = ta.sma(close, 21)
+plot(_smaVis, color=color.white, title="Slow Trend (SMA)", linewidth=2)
+plot(_emaVis, color=color.yellow, title="Fast Trend (EMA)", linewidth=1)
+
+// Day 2 Candle Colors
+barcolor(close > open ? #168674 : #a52a34)
+
+// Strategy Conditions
+_cS_raw = ta.crossover(_emaFast, _emaSlow) and (_rsi13 >= 48 and _rsi13 <= 65) and close > open and (_range > 0.8 * _atr14)
+_pS_raw = ta.crossunder(_emaFast, _emaSlow) and (_rsi13 >= 35 and _rsi13 <= 52) and close < open and (_range > 0.8 * _atr14)
+
+var int _cld = 0
+bool _cC = false
+bool _pC = false
+
+if _cld <= 0
+    if _cS_raw
+        _cC := true
+        _cld := 5 
+    else if _pS_raw
+        _pC := true
+        _cld := 5
+else
+    _cld := _cld - 1 
+
+bool _dW_C = _cC[1] and close > open
+bool _dW_P = _pC[1] and close < open
+bool _iDW = _dW_C or _dW_P
+
+bool _dL_C = _cC[1] and close <= open
+bool _dL_P = _pC[1] and close >= open
+
+bool _mW_C = _dL_C[1] and close > open
+bool _mW_P = _dL_P[1] and close < open
+bool _iMW = _mW_C or _mW_P
+
+bool _mL_C = _dL_C[1] and close <= open
+bool _mL_P = _dL_P[1] and close >= open
+bool _iLF = _mL_C or _mL_P
+
+bool _iW = _iDW or _iMW
+
+int _lb = 300
+bool _iWd = (last_bar_index - bar_index) <= _lb
+
+_aV = ta.atr(14)
+_bG = _aV * 0.65
+
+// Day 2 Shape and Signal Text Customization
+plotshape(_iWd and _cC ? low - _bG : na, title="B_B", style=shape.triangleup, location=location.absolute, color=color.new(#168674, 0), text="", size=size.normal)
+plotshape(_iWd and _pC ? high + _bG : na, title="S_B", style=shape.triangledown, location=location.absolute, color=color.new(#a52a34, 0), text="", size=size.normal)
+
+plotchar(_iWd and _iW, title="W_T", char='✔️', location=location.abovebar, color=color.green, size=size.small)
+plotchar(_iWd and _iLF, title="L_C", char='✖️', location=location.abovebar, color=color.red, size=size.small)
+
+var table _tB = table.new(position.top_right, 2, 6, border_width=2, border_color=color.new(color.gray, 50), bgcolor=color.new(#000000, 0))

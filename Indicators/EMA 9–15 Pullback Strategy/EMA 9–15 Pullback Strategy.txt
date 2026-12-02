@@ -1,0 +1,90 @@
+//@version=5
+indicator("EMA 9–15 Pullback Strategy", overlay=true)
+
+// =====================
+// INPUTS
+// =====================
+fastLen = input.int(9, "EMA 9")
+slowLen = input.int(15, "EMA 15")
+
+// =====================
+// EMA CALC
+// =====================
+emaFast = ta.ema(close, fastLen)
+emaSlow = ta.ema(close, slowLen)
+
+// =====================
+// TREND CONDITIONS
+// =====================
+upTrend   = emaFast > emaSlow
+downTrend = emaFast < emaSlow
+
+// =====================
+// RESET LOGIC (NEW TREND)
+// =====================
+var bool buyAllowed  = true
+var bool sellAllowed = true
+
+if ta.crossover(emaFast, emaSlow)
+    buyAllowed  := true
+    sellAllowed := false
+
+if ta.crossunder(emaFast, emaSlow)
+    sellAllowed := true
+    buyAllowed  := false
+
+// =====================
+// BUY PULLBACK CONDITION
+// =====================
+buySignal =
+     upTrend and
+     buyAllowed and
+     low <= emaFast and
+     close > emaFast and
+     close > open
+
+if buySignal
+    buyAllowed := false
+
+// =====================
+// SELL PULLBACK CONDITION
+// =====================
+sellSignal =
+     downTrend and
+     sellAllowed and
+     high >= emaFast and
+     close < emaFast and
+     close < open
+
+if sellSignal
+    sellAllowed := false
+
+// =====================
+// PLOTS
+// =====================
+plot(emaFast, color=color.green, linewidth=2, title="EMA 9")
+plot(emaSlow, color=color.red, linewidth=2, title="EMA 15")
+
+plotshape(buySignal,
+     title="BUY",
+     style=shape.labelup,
+     location=location.belowbar,
+     color=color.blue,
+     text="BUY",
+     textcolor=color.white,
+     size=size.small)
+
+plotshape(sellSignal,
+     title="SELL",
+     style=shape.labeldown,
+     location=location.abovebar,
+     color=color.red,
+     text="SELL",
+     textcolor=color.white,
+     size=size.small)
+
+// =====================
+// ALERTS
+// =====================
+alertcondition(buySignal, title="BUY Alert", message="BUY Pullback EMA 9–15")
+alertcondition(sellSignal, title="SELL Alert", message="SELL Pullback EMA 9–15")

@@ -1,0 +1,10 @@
+//@version=6
+indicator("50 EMA & 200 EMA", overlay=true)
+
+// === Calculate EMAs ===
+ema50 = ta.ema(close, 50)
+ema200 = ta.ema(close, 200)
+
+// === Plot EMAs on chart ===
+plot(ema50, title="50 EMA", color=color.blue, linewidth=2)
+plot(ema200, title="200 EMA", color=color.red, linewidth=2)

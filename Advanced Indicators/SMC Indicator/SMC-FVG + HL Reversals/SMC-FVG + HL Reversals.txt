@@ -1,0 +1,587 @@
+//@version=6
+indicator("<[SMC-FVG] + [HL Reversals]>", "<[SMC-FVG] + [HL Reversals]>" , overlay=true, max_boxes_count=500, max_labels_count=500)
+// --- INDICATOR TOGGLE FUNCTIONS ---
+showFVG = input.bool(true, "Show SMC-FVG", group = "Indicator Toggles")
+showReversals = input.bool(true, "Show HL Reversals", group = "Indicator Toggles")
+
+// ========== SMC-FVG INDICATOR ==========
+// ===== INDICATOR SETTINGS =====
+int fvg_length = input.int(20, "FVG Display Length", minval=1, maxval=100)
+bool show_fvg = input.bool(true, "Show FVG", inline="MitigationOptions") and showFVG
+bool show_until_mitigated = true // Always on, not shown in settings
+bool strict_mode = input.bool(true, "Strict Mode", tooltip="Strict mitigation: FVG ends when candle touches FVG area", inline="MitigationOptions")
+bool show_dashed_after_touch = input.bool(true, "Show dashed line after partial touch", tooltip="Convert to dashed lines upon partial FVG touch", inline="MitigationOptions")
+
+// Multi-timeframe settings
+string mtf_1 = input.timeframe("15", "MTF 1", inline="MTF1")
+bool show_mtf_1 = input.bool(false, "Show", inline="MTF1") and showFVG
+string mtf_2 = input.timeframe("60", "MTF 2", inline="MTF2") 
+bool show_mtf_2 = input.bool(false, "Show", inline="MTF2") and showFVG
+string mtf_3 = input.timeframe("240", "MTF 3", inline="MTF3")
+bool show_mtf_3 = input.bool(false, "Show", inline="MTF3") and showFVG
+
+// ===== COLORS =====
+color bullish_fvg_color = input.color(color.new(color.green, 80), "Bullish FVG Color")
+color bearish_fvg_color = input.color(color.new(color.red, 80), "Bearish FVG Color")
+
+// MTF Colors (more transparent)
+color bullish_mtf_color = color.new(color.green, 85)
+color bearish_mtf_color = color.new(color.red, 85)
+
+// ===== FVG DETECTION FUNCTION =====
+detect_fvg() =>
+    // Correct FVG detection: 3-candle pattern
+    // Bullish FVG: High of candle[2] < Low of candle[0], and candle[1] is bullish
+    bool bullish_fvg = high[2] < low[0] and close[1] > open[1]
+    float bullish_fvg_top = low[0]     // Top boundary = low of current candle
+    float bullish_fvg_bottom = high[2] // Bottom boundary = high of left candle
+        
+    // Bearish FVG: Low of candle[2] > High of candle[0], and candle[1] is bearish  
+    bool bearish_fvg = low[2] > high[0] and close[1] < open[1]
+    float bearish_fvg_top = low[2]     // Top boundary = low of left candle
+    float bearish_fvg_bottom = high[0] // Bottom boundary = high of current candle
+        
+    [bullish_fvg, bullish_fvg_top, bullish_fvg_bottom, bearish_fvg, bearish_fvg_top, bearish_fvg_bottom]
+
+// ===== MTF FVG DETECTION FUNCTION =====
+detect_mtf_fvg(tf) =>
+    // Getting OHLC data for MTF
+    mtf_high_0 = request.security(syminfo.tickerid, tf, high, lookahead=barmerge.lookahead_off)
+    mtf_low_0 = request.security(syminfo.tickerid, tf, low, lookahead=barmerge.lookahead_off)
+    mtf_open_1 = request.security(syminfo.tickerid, tf, open[1], lookahead=barmerge.lookahead_off)
+    mtf_close_1 = request.security(syminfo.tickerid, tf, close[1], lookahead=barmerge.lookahead_off)
+    mtf_high_2 = request.security(syminfo.tickerid, tf, high[2], lookahead=barmerge.lookahead_off)
+    mtf_low_2 = request.security(syminfo.tickerid, tf, low[2], lookahead=barmerge.lookahead_off)
+    mtf_time_1 = request.security(syminfo.tickerid, tf, time[1], lookahead=barmerge.lookahead_off)
+    
+    // FVG detection logic for MTF
+    bool mtf_bullish_fvg = mtf_high_2 < mtf_low_0 and mtf_close_1 > mtf_open_1
+    float mtf_bullish_top = mtf_low_0
+    float mtf_bullish_bottom = mtf_high_2
+    
+    bool mtf_bearish_fvg = mtf_low_2 > mtf_high_0 and mtf_close_1 < mtf_open_1
+    float mtf_bearish_top = mtf_low_2
+    float mtf_bearish_bottom = mtf_high_0
+    
+    [mtf_bullish_fvg, mtf_bullish_top, mtf_bullish_bottom, mtf_bearish_fvg, mtf_bearish_top, mtf_bearish_bottom, mtf_time_1]
+
+// ===== ARRAYS FOR STORAGE =====
+var box[] bullish_fvg_boxes = array.new<box>(0)
+var box[] bearish_fvg_boxes = array.new<box>(0)
+var float[] bullish_fvg_tops = array.new<float>(0)
+var float[] bullish_fvg_bottoms = array.new<float>(0)
+var float[] bearish_fvg_tops = array.new<float>(0)
+var float[] bearish_fvg_bottoms = array.new<float>(0)
+var int[] bullish_fvg_indices = array.new<int>(0)
+var int[] bearish_fvg_indices = array.new<int>(0)
+var bool[] bullish_fvg_mitigated = array.new<bool>(0)
+var bool[] bearish_fvg_mitigated = array.new<bool>(0)
+var bool[] bullish_fvg_touched = array.new<bool>(0)
+var bool[] bearish_fvg_touched = array.new<bool>(0)
+
+// Arrays for MTF storage
+var box[] mtf1_bullish_boxes = array.new<box>(0)
+var box[] mtf1_bearish_boxes = array.new<box>(0)
+var int[] mtf1_last_processed_time = array.new<int>(0) // Tracking last processed time
+var float[] mtf1_bullish_tops = array.new<float>(0)
+var float[] mtf1_bullish_bottoms = array.new<float>(0)
+var float[] mtf1_bearish_tops = array.new<float>(0)
+var float[] mtf1_bearish_bottoms = array.new<float>(0)
+var bool[] mtf1_bullish_mitigated = array.new<bool>(0)
+var bool[] mtf1_bearish_mitigated = array.new<bool>(0)
+var bool[] mtf1_bullish_touched = array.new<bool>(0)
+var bool[] mtf1_bearish_touched = array.new<bool>(0)
+
+var box[] mtf2_bullish_boxes = array.new<box>(0)
+var box[] mtf2_bearish_boxes = array.new<box>(0)
+var int[] mtf2_last_processed_time = array.new<int>(0)
+var float[] mtf2_bullish_tops = array.new<float>(0)
+var float[] mtf2_bullish_bottoms = array.new<float>(0)
+var float[] mtf2_bearish_tops = array.new<float>(0)
+var float[] mtf2_bearish_bottoms = array.new<float>(0)
+var bool[] mtf2_bullish_mitigated = array.new<bool>(0)
+var bool[] mtf2_bearish_mitigated = array.new<bool>(0)
+var bool[] mtf2_bullish_touched = array.new<bool>(0)
+var bool[] mtf2_bearish_touched = array.new<bool>(0)
+
+var box[] mtf3_bullish_boxes = array.new<box>(0)
+var box[] mtf3_bearish_boxes = array.new<box>(0)
+var int[] mtf3_last_processed_time = array.new<int>(0)
+var float[] mtf3_bullish_tops = array.new<float>(0)
+var float[] mtf3_bullish_bottoms = array.new<float>(0)
+var float[] mtf3_bearish_tops = array.new<float>(0)
+var float[] mtf3_bearish_bottoms = array.new<float>(0)
+var bool[] mtf3_bullish_mitigated = array.new<bool>(0)
+var bool[] mtf3_bearish_mitigated = array.new<bool>(0)
+var bool[] mtf3_bullish_touched = array.new<bool>(0)
+var bool[] mtf3_bearish_touched = array.new<bool>(0)
+
+// ===== MAIN FVG LOGIC =====
+[bull_fvg, bull_top, bull_bottom, bear_fvg, bear_top, bear_bottom] = detect_fvg()
+
+if show_fvg
+    // Bullish FVG
+    if bull_fvg
+        box fvg_box = box.new(bar_index[1], bull_top, bar_index + fvg_length, bull_bottom,
+                              border_color=color.new(color.green, 50),
+                              bgcolor=bullish_fvg_color,
+                              text="FVG",
+                              text_color=color.green,
+                              text_size=size.small)
+        array.push(bullish_fvg_boxes, fvg_box)
+        array.push(bullish_fvg_tops, bull_top)
+        array.push(bullish_fvg_bottoms, bull_bottom)
+        array.push(bullish_fvg_indices, bar_index[1])
+        array.push(bullish_fvg_mitigated, false)
+        array.push(bullish_fvg_touched, false)
+        
+        // Clearing old boxes (keeping last 50)
+        if array.size(bullish_fvg_boxes) > 50
+            box.delete(array.shift(bullish_fvg_boxes))
+            array.shift(bullish_fvg_tops)
+            array.shift(bullish_fvg_bottoms)
+            array.shift(bullish_fvg_indices)
+            array.shift(bullish_fvg_mitigated)
+            array.shift(bullish_fvg_touched)
+  
+    // Bearish FVG
+    if bear_fvg
+        box fvg_box = box.new(bar_index[1], bear_top, bar_index + fvg_length, bear_bottom,
+                             border_color=color.new(color.red, 30),
+                             bgcolor=bearish_fvg_color,
+                             text="FVG",
+                             text_color=color.red,
+                             text_size=size.small)
+        array.push(bearish_fvg_boxes, fvg_box)
+        array.push(bearish_fvg_tops, bear_top)
+        array.push(bearish_fvg_bottoms, bear_bottom)
+        array.push(bearish_fvg_indices, bar_index[1])
+        array.push(bearish_fvg_mitigated, false)
+        array.push(bearish_fvg_touched, false)
+        
+        // Clearing old boxes (keeping last 50)
+        if array.size(bearish_fvg_boxes) > 50
+            box.delete(array.shift(bearish_fvg_boxes))
+            array.shift(bearish_fvg_tops)
+            array.shift(bearish_fvg_bottoms)
+            array.shift(bearish_fvg_indices)
+            array.shift(bearish_fvg_mitigated)
+            array.shift(bearish_fvg_touched)
+
+// ===== MITIGATION AND EXTENSION LOGIC =====
+if show_fvg
+    // Bullish FVGs
+    if array.size(bullish_fvg_boxes) > 0
+        for i = array.size(bullish_fvg_boxes) - 1 to 0 by 1
+            float top = array.get(bullish_fvg_tops, i)
+            float bottom = array.get(bullish_fvg_bottoms, i)
+            int creation_index = array.get(bullish_fvg_indices, i)
+            bool mitigated = array.get(bullish_fvg_mitigated, i)
+            bool touched = array.get(bullish_fvg_touched, i)
+            
+            if not mitigated and bar_index > creation_index
+                bool is_mitigated = false
+                bool is_touched = false
+                
+                // Partial touch check (intersection with FVG range)
+                if high > bottom and low < top
+                    is_touched := true
+                
+                if show_until_mitigated
+                    if strict_mode
+                        // Strict mode: Touch of FVG area
+                        if is_touched
+                            is_mitigated := true
+                    else
+                        // Normal mode: Full pass through
+                        if low <= bottom
+                            is_mitigated := true
+                
+                // Touch state processing for dashed lines
+                if show_dashed_after_touch and is_touched and not touched
+                    array.set(bullish_fvg_touched, i, true)
+                    // Conversion to dashed border and increasing fill transparency
+                    box.set_border_style(array.get(bullish_fvg_boxes, i), line.style_dashed)
+                    box.set_bgcolor(array.get(bullish_fvg_boxes, i), color.new(color.green, 90))
+                
+                if is_mitigated
+                    box.set_right(array.get(bullish_fvg_boxes, i), bar_index)
+                    array.set(bullish_fvg_mitigated, i, true)
+                else
+                    box.set_right(array.get(bullish_fvg_boxes, i), bar_index + fvg_length)
+  
+    // Bearish FVGs
+    if array.size(bearish_fvg_boxes) > 0
+        for i = array.size(bearish_fvg_boxes) - 1 to 0 by 1
+            float top = array.get(bearish_fvg_tops, i)
+            float bottom = array.get(bearish_fvg_bottoms, i)
+            int creation_index = array.get(bearish_fvg_indices, i)
+            bool mitigated = array.get(bearish_fvg_mitigated, i)
+            bool touched = array.get(bearish_fvg_touched, i)
+            
+            if not mitigated and bar_index > creation_index
+                bool is_mitigated = false
+                bool is_touched = false
+                
+                // Partial touch check (intersection with FVG range)
+                if high > bottom and low < top
+                    is_touched := true
+                
+                if show_until_mitigated
+                    if strict_mode
+                        // Strict mode: Touch of FVG area
+                        if is_touched
+                            is_mitigated := true
+                    else
+                        // Normal mode: Full pass through
+                        if high >= top
+                            is_mitigated := true
+                
+                // Touch state processing for dashed lines
+                if show_dashed_after_touch and is_touched and not touched
+                    array.set(bearish_fvg_touched, i, true)
+                    // Conversion to dashed border and increasing fill transparency
+                    box.set_border_style(array.get(bearish_fvg_boxes, i), line.style_dashed)
+                    box.set_bgcolor(array.get(bearish_fvg_boxes, i), color.new(color.red, 90))
+                
+                if is_mitigated
+                    box.set_right(array.get(bearish_fvg_boxes, i), bar_index)
+                    array.set(bearish_fvg_mitigated, i, true)
+                else
+                    box.set_right(array.get(bearish_fvg_boxes, i), bar_index + fvg_length)
+
+// ===== MTF FVG LOGIC =====
+
+// MTF 1
+if show_mtf_1 and mtf_1 != "" and mtf_1 != timeframe.period
+    // Checking new bar for MTF
+    current_mtf_time = request.security(syminfo.tickerid, mtf_1, time, lookahead=barmerge.lookahead_off)
+    
+    // Process only if it's a new MTF bar and we haven't processed this time yet
+    bool is_new_mtf_bar = false
+    if array.size(mtf1_last_processed_time) == 0
+        array.push(mtf1_last_processed_time, current_mtf_time)
+        is_new_mtf_bar := true
+    else
+        last_time = array.get(mtf1_last_processed_time, 0)
+        if current_mtf_time != last_time
+            array.set(mtf1_last_processed_time, 0, current_mtf_time)
+            is_new_mtf_bar := true
+    
+    if is_new_mtf_bar
+        [mtf1_bull_fvg, mtf1_bull_top, mtf1_bull_bottom, mtf1_bear_fvg, mtf1_bear_top, mtf1_bear_bottom, mtf1_creation_time] = detect_mtf_fvg(mtf_1)
+        
+        if mtf1_bull_fvg and not na(mtf1_bull_top) and not na(mtf1_bull_bottom) and not na(mtf1_creation_time)
+            // Calculating box end time
+            mtf1_seconds = timeframe.in_seconds(mtf_1) * 1000
+            end_time = mtf1_creation_time + mtf1_seconds * fvg_length
+            
+            box mtf_box = box.new(mtf1_creation_time, mtf1_bull_top, end_time, mtf1_bull_bottom,
+                                 border_color=color.new(color.green, 30),
+                                 bgcolor=bullish_mtf_color,
+                                 text="FVG " + mtf_1,
+                                 text_color=color.green,
+                                 text_size=size.tiny,
+                                 xloc=xloc.bar_time)
+            array.push(mtf1_bullish_boxes, mtf_box)
+            array.push(mtf1_bullish_tops, mtf1_bull_top)
+            array.push(mtf1_bullish_bottoms, mtf1_bull_bottom)
+            array.push(mtf1_bullish_mitigated, false)
+            array.push(mtf1_bullish_touched, false)
+        
+        if mtf1_bear_fvg and not na(mtf1_bear_top) and not na(mtf1_bear_bottom) and not na(mtf1_creation_time)
+            // Calculating box end time
+            mtf1_seconds = timeframe.in_seconds(mtf_1) * 1000
+            end_time = mtf1_creation_time + mtf1_seconds * fvg_length
+            
+            box mtf_box = box.new(mtf1_creation_time, mtf1_bear_top, end_time, mtf1_bear_bottom,
+                                 border_color=color.new(color.red, 30),
+                                 bgcolor=bearish_mtf_color,
+                                 text="FVG " + mtf_1,
+                                 text_color=color.red,
+                                 text_size=size.tiny,
+                                 xloc=xloc.bar_time)
+            array.push(mtf1_bearish_boxes, mtf_box)
+            array.push(mtf1_bearish_tops, mtf1_bear_top)
+            array.push(mtf1_bearish_bottoms, mtf1_bear_bottom)
+            array.push(mtf1_bearish_mitigated, false)
+            array.push(mtf1_bearish_touched, false)
+var table wm = table.new(position.bottom_right, 1, 1)
+if barstate.isfirst
+    table.cell(wm, 0, 0, "Telegram @SimpleForexTools", text_color = color.new(color.gray, 70), text_size = size.large)
+// MTF 2
+if show_mtf_2 and mtf_2 != "" and mtf_2 != timeframe.period
+    current_mtf_time = request.security(syminfo.tickerid, mtf_2, time, lookahead=barmerge.lookahead_off)
+    
+    bool is_new_mtf_bar = false
+    if array.size(mtf2_last_processed_time) == 0
+        array.push(mtf2_last_processed_time, current_mtf_time)
+        is_new_mtf_bar := true
+    else
+        last_time = array.get(mtf2_last_processed_time, 0)
+        if current_mtf_time != last_time
+            array.set(mtf2_last_processed_time, 0, current_mtf_time)
+            is_new_mtf_bar := true
+    
+    if is_new_mtf_bar
+        [mtf2_bull_fvg, mtf2_bull_top, mtf2_bull_bottom, mtf2_bear_fvg, mtf2_bear_top, mtf2_bear_bottom, mtf2_creation_time] = detect_mtf_fvg(mtf_2)
+        
+        if mtf2_bull_fvg and not na(mtf2_bull_top) and not na(mtf2_bull_bottom) and not na(mtf2_creation_time)
+            mtf2_seconds = timeframe.in_seconds(mtf_2) * 1000
+            end_time = mtf2_creation_time + mtf2_seconds * fvg_length
+            
+            box mtf_box = box.new(mtf2_creation_time, mtf2_bull_top, end_time, mtf2_bull_bottom,
+                                 border_color=color.new(color.green, 30),
+                                 bgcolor=bullish_mtf_color,
+                                 text="FVG " + mtf_2,
+                                 text_color=color.green,
+                                 text_size=size.tiny,
+                                 xloc=xloc.bar_time)
+            array.push(mtf2_bullish_boxes, mtf_box)
+            array.push(mtf2_bullish_tops, mtf2_bull_top)
+            array.push(mtf2_bullish_bottoms, mtf2_bull_bottom)
+            array.push(mtf2_bullish_mitigated, false)
+            array.push(mtf2_bullish_touched, false)
+        
+        if mtf2_bear_fvg and not na(mtf2_bear_top) and not na(mtf2_bear_bottom) and not na(mtf2_creation_time)
+            mtf2_seconds = timeframe.in_seconds(mtf_2) * 1000
+            end_time = mtf2_creation_time + mtf2_seconds * fvg_length
+            
+            box mtf_box = box.new(mtf2_creation_time, mtf2_bear_top, end_time, mtf2_bear_bottom,
+                                 border_color=color.new(color.red, 30),
+                                 bgcolor=bearish_mtf_color,
+                                 text="FVG " + mtf_2,
+                                 text_color=color.red,
+                                 text_size=size.tiny,
+                                 xloc=xloc.bar_time)
+            array.push(mtf2_bearish_boxes, mtf_box)
+            array.push(mtf2_bearish_tops, mtf2_bear_top)
+            array.push(mtf2_bearish_bottoms, mtf2_bear_bottom)
+            array.push(mtf2_bearish_mitigated, false)
+            array.push(mtf2_bearish_touched, false)
+
+// MTF 3
+if show_mtf_3 and mtf_3 != "" and mtf_3 != timeframe.period
+    current_mtf_time = request.security(syminfo.tickerid, mtf_3, time, lookahead=barmerge.lookahead_off)
+    
+    bool is_new_mtf_bar = false
+    if array.size(mtf3_last_processed_time) == 0
+        array.push(mtf3_last_processed_time, current_mtf_time)
+        is_new_mtf_bar := true
+    else
+        last_time = array.get(mtf3_last_processed_time, 0)
+        if current_mtf_time != last_time
+            array.set(mtf3_last_processed_time, 0, current_mtf_time)
+            is_new_mtf_bar := true
+    
+    if is_new_mtf_bar
+        [mtf3_bull_fvg, mtf3_bull_top, mtf3_bull_bottom, mtf3_bear_fvg, mtf3_bear_top, mtf3_bear_bottom, mtf3_creation_time] = detect_mtf_fvg(mtf_3)
+        
+        if mtf3_bull_fvg and not na(mtf3_bull_top) and not na(mtf3_bull_bottom) and not na(mtf3_creation_time)
+            mtf3_seconds = timeframe.in_seconds(mtf_3) * 1000
+            end_time = mtf3_creation_time + mtf3_seconds * fvg_length
+            
+            box mtf_box = box.new(mtf3_creation_time, mtf3_bull_top, end_time, mtf3_bull_bottom,
+                                 border_color=color.new(color.green, 30),
+                                 bgcolor=bullish_mtf_color,
+                                 text="FVG " + mtf_3,
+                                 text_color=color.green,
+                                 text_size=size.tiny,
+                                 xloc=xloc.bar_time)
+            array.push(mtf3_bullish_boxes, mtf_box)
+            array.push(mtf3_bullish_tops, mtf3_bull_top)
+            array.push(mtf3_bullish_bottoms, mtf3_bull_bottom)
+            array.push(mtf3_bullish_mitigated, false)
+            array.push(mtf3_bullish_touched, false)
+        
+        if mtf3_bear_fvg and not na(mtf3_bear_top) and not na(mtf3_bear_bottom) and not na(mtf3_creation_time)
+            mtf3_seconds = timeframe.in_seconds(mtf_3) * 1000
+            end_time = mtf3_creation_time + mtf3_seconds * fvg_length
+            
+            box mtf_box = box.new(mtf3_creation_time, mtf3_bear_top, end_time, mtf3_bear_bottom,
+                                 border_color=color.new(color.red, 30),
+                                 bgcolor=bearish_mtf_color,
+                                 text="FVG " + mtf_3,
+                                 text_color=color.red,
+                                 text_size=size.tiny,
+                                 xloc=xloc.bar_time)
+            array.push(mtf3_bearish_boxes, mtf_box)
+            array.push(mtf3_bearish_tops, mtf3_bear_top)
+            array.push(mtf3_bearish_bottoms, mtf3_bear_bottom)
+            array.push(mtf3_bearish_mitigated, false)
+            array.push(mtf3_bearish_touched, false)
+
+// ===== MTF MITIGATION LOGIC =====
+
+// MTF 1 Mitigation
+if show_mtf_1 and array.size(mtf1_bullish_boxes) > 0
+    for i = array.size(mtf1_bullish_boxes) - 1 to 0 by 1
+        if not array.get(mtf1_bullish_mitigated, i)
+            float top = array.get(mtf1_bullish_tops, i)
+            float bottom = array.get(mtf1_bullish_bottoms, i)
+            bool touched = array.get(mtf1_bullish_touched, i)
+            
+            bool is_touched = high > bottom and low < top
+            bool is_mitigated = false
+            
+            if strict_mode and is_touched
+                is_mitigated := true
+            else if not strict_mode and low <= bottom
+                is_mitigated := true
+            
+            // Dashed lines processing for MTF
+            if show_dashed_after_touch and is_touched and not touched
+                array.set(mtf1_bullish_touched, i, true)
+                box.set_border_style(array.get(mtf1_bullish_boxes, i), line.style_dashed)
+                box.set_bgcolor(array.get(mtf1_bullish_boxes, i), color.new(color.green, 95))
+            
+            if is_mitigated
+                box.set_right(array.get(mtf1_bullish_boxes, i), time)
+                array.set(mtf1_bullish_mitigated, i, true)
+
+if show_mtf_1 and array.size(mtf1_bearish_boxes) > 0
+    for i = array.size(mtf1_bearish_boxes) - 1 to 0 by 1
+        if not array.get(mtf1_bearish_mitigated, i)
+            float top = array.get(mtf1_bearish_tops, i)
+            float bottom = array.get(mtf1_bearish_bottoms, i)
+            bool touched = array.get(mtf1_bearish_touched, i)
+            
+            bool is_touched = high > bottom and low < top
+            bool is_mitigated = false
+            
+            if strict_mode and is_touched
+                is_mitigated := true
+            else if not strict_mode and high >= top
+                is_mitigated := true
+            
+            // Dashed lines processing for MTF
+            if show_dashed_after_touch and is_touched and not touched
+                array.set(mtf1_bearish_touched, i, true)
+                box.set_border_style(array.get(mtf1_bearish_boxes, i), line.style_dashed)
+                box.set_bgcolor(array.get(mtf1_bearish_boxes, i), color.new(color.red, 95))
+            
+            if is_mitigated
+                box.set_right(array.get(mtf1_bearish_boxes, i), time)
+                array.set(mtf1_bearish_mitigated, i, true)
+
+// ========== HL REVERSALS INDICATOR ==========
+//INPUT PARAMETERS
+srcParams = 'Reversals Source | Left Period | Right Period'
+srcH = input.source(high, title = 'High', inline = 'Upward Reversal', group = srcParams)
+leftLenH = input.int(title = '', defval = 4, minval = 0, inline = 'Upward Reversal', group = srcParams)
+rightLenH = input.int(title = '', defval = 2, minval = 0, inline = 'Upward Reversal', group = srcParams)
+colorH = input.color(title = '', defval = #00897b, inline = 'Upward Reversal', group = srcParams)
+
+srcL = input.source(low, title = 'Low', inline = 'Downward Reversal', group = srcParams)
+leftLenL = input.int(title = '', defval = 4, minval = 0, inline = 'Downward Reversal', group = srcParams)
+rightLenL = input.int(title = '', defval = 2, minval = 0, inline = 'Downward Reversal', group = srcParams)
+colorL = input.color(title = '', defval = #ff5252, inline = 'Downward Reversal', group = srcParams)
+
+lvlDisplay = 'Reversal Levels'
+showlevelhh = input.bool(true, 'Higher High', inline = '1', group = lvlDisplay) and showReversals
+showlevellh = input.bool(true, 'Lower High', inline = '1', group = lvlDisplay) and showReversals
+showlevelhl = input.bool(true, 'Higher Low', inline = '1', group = lvlDisplay) and showReversals
+showlevelll = input.bool(true, 'Lower Low', inline = '1', group = lvlDisplay) and showReversals
+
+markDisplay = 'Reversal Markers'
+showhh = input.bool(true, 'Higher High', inline = '1', group = markDisplay) and showReversals
+showlh = input.bool(true, 'Lower High', inline = '1', group = markDisplay) and showReversals
+showhl = input.bool(true, 'Higher Low', inline = '1', group = markDisplay) and showReversals
+showll = input.bool(true, 'Lower Low', inline = '1', group = markDisplay) and showReversals
+
+settings = 'Other Settings'
+maxBarsBack = input.int(0, 'Max bars to display (0 = All)', minval = 0, group = settings)
+maxLvlLen = input.int(0, minval = 0, title = 'Max length of S/R levels (0 = Max)', group = settings)
+ShowChannel = input.bool(false, title = 'Show levels as channel', group = settings)
+showCL = input.bool(defval = false, title = 'Show pivot middle point', group = settings) and showReversals
+ShowFB = input.bool(true, title = 'Show fractal breakout symbols', group = settings) and showReversals
+
+// Getting pivot points
+ph = ta.pivothigh(srcH, leftLenH, rightLenH)
+pl = ta.pivotlow(srcL, leftLenL, rightLenL)
+
+// Higher highs, lower highs, higher lows, lower lows
+ph_value = srcH[rightLenH]
+pl_value = srcL[rightLenL]
+
+valuewhen_1 = ta.valuewhen(not na(ph), ph_value, 1)
+valuewhen_2 = ta.valuewhen(not na(ph), ph_value, 0)
+higherhigh = na(ph) ? na : valuewhen_1 < valuewhen_2 ? ph : na
+lowerhigh = na(ph) ? na : valuewhen_1 > valuewhen_2 ? ph : na
+
+valuewhen_3 = ta.valuewhen(not na(pl), pl_value, 1)
+valuewhen_4 = ta.valuewhen(not na(pl), pl_value, 0)
+higherlow = na(pl) ? na : valuewhen_3 < valuewhen_4 ? pl : na
+lowerlow = na(pl) ? na : valuewhen_3 > valuewhen_4 ? pl : na
+
+// Display range check function
+isInDisplayRange() =>
+    maxBarsBack == 0 or (bar_index > (last_bar_index - maxBarsBack))
+
+plotshape(showhh and isInDisplayRange() ? higherhigh : na, title = 'HH', style = shape.triangledown, location = location.abovebar, color = colorH, text = 'HH', textcolor = colorH, offset = -rightLenH)
+plotshape(showhl and isInDisplayRange() ? higherlow : na, title = 'HL', style = shape.triangleup, location = location.belowbar, color = colorL, text = 'HL', textcolor = colorL, offset = -rightLenH)
+plotshape(showlh and isInDisplayRange() ? lowerhigh : na, title = 'LH', style = shape.triangledown, location = location.abovebar, color = colorH, text = 'LH', textcolor = colorH, offset = -rightLenL)
+plotshape(showll and isInDisplayRange() ? lowerlow : na, title = 'LL', style = shape.triangleup, location = location.belowbar, color = colorL, text = 'LL', textcolor = colorL, offset = -rightLenL)
+
+pivot_avg = (fixnan(ph) + fixnan(pl)) / 2
+plot(showCL and isInDisplayRange() ? pivot_avg : na, title = 'Average H+L /2', style = plot.style_stepline, color = close > pivot_avg ? colorH : colorL)
+
+// Candle count for current reversal level
+countH = 0
+countL = 0
+countH := na(ph) ? nz(countH[1]) + 1 : 0
+countL := na(pl) ? nz(countL[1]) + 1 : 0
+
+pvtH = 0.0
+pvtL = 0.0
+pvtH := na(ph) ? pvtH[1] : ph_value
+pvtL := na(pl) ? pvtL[1] : pl_value
+
+HpC = pvtH != pvtH[1] ? na : colorH
+LpC = pvtL != pvtL[1] ? na : colorL
+
+// Determination of displayed reversal levels
+pvtHighToShow = 0.0
+pvtLowToShow = 0.0
+
+// For highs
+if showlevelhh and showlevellh
+    pvtHighToShow := pvtH
+    pvtHighToShow
+else if showlevelhh and not showlevellh
+    pvtHighToShow := na(higherhigh) ? pvtHighToShow[1] : ph_value
+    pvtHighToShow
+else if not showlevelhh and showlevellh
+    pvtHighToShow := na(lowerhigh) ? pvtHighToShow[1] : ph_value
+    pvtHighToShow
+else
+    pvtHighToShow := na
+    pvtHighToShow
+
+// For lows
+if showlevelhl and showlevelll
+    pvtLowToShow := pvtL
+    pvtLowToShow
+else if showlevelhl and not showlevelll
+    pvtLowToShow := na(higherlow) ? pvtLowToShow[1] : pl_value
+    pvtLowToShow
+else if not showlevelhl and showlevelll
+    pvtLowToShow := na(lowerlow) ? pvtLowToShow[1] : pl_value
+    pvtLowToShow
+else
+    pvtLowToShow := na
+    pvtLowToShow
+
+HpC_filtered = pvtHighToShow != pvtHighToShow[1] ? na : colorH
+LpC_filtered = pvtLowToShow != pvtLowToShow[1] ? na : colorL
+
+// Displaying support/resistance levels
+plot(not ShowChannel and (maxLvlLen == 0 or countH < maxLvlLen) and (showlevelhh or showlevellh) and isInDisplayRange() ? pvtHighToShow : na, color = HpC_filtered, offset = -rightLenH, title = 'HH,LH Levels', style = plot.style_circles)
+plot(not ShowChannel and (maxLvlLen == 0 or countL < maxLvlLen) and (showlevelhl or showlevelll) and isInDisplayRange() ? pvtLowToShow : na, color = LpC_filtered, offset = -rightLenL, title = 'LL,HL Levels', style = plot.style_circles)
+
+// Displaying channel
+plot(ShowChannel and (showlevelhh or showlevellh) and isInDisplayRange() ? pvtHighToShow : na, color = colorH, style = plot.style_stepline, title = 'Upper Channel', offset = -rightLenH)
+plot(ShowChannel and (showlevelhl or showlevelll) and isInDisplayRange() ? pvtLowToShow : na, color = colorL, style = plot.style_stepline, title = 'Lower Channel', offset = -rightLenL)
+
+var table logo = table.new(position.bottom_right, 1, 1)
+table.cell(logo, 0, 0, 'Digitel', text_size = size.normal, text_color = #00897b)

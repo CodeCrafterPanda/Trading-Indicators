@@ -1,0 +1,80 @@
+//@version=5
+indicator("Nexus Wave Divergence", overlay=true)
+
+// Bollinger Bands (Visual Indicator)
+[bb_mid, bb_upper, bb_lower] = ta.bb(close, 20, 2)
+plot(bb_mid, color=color.new(color.gray, 50), title="BB Mid")
+plot(bb_upper, color=color.new(color.red, 50), title="BB Upper")
+plot(bb_lower, color=color.new(color.green, 50), title="BB Lower")
+
+// --- Nexus Wave Divergence Strategy Logic ---
+// 1. RSI-9 Overbought/Oversold Filter
+_rsi9 = ta.rsi(close, 9)
+_buy_rsi = _rsi9[1] < 30 or _rsi9[2] < 30
+_sell_rsi = _rsi9[1] > 70 or _rsi9[2] > 70
+
+// 2. Zero-Crossing Momentum Shift (5-period Momentum)
+_mom = close - close[5]
+_buy_mom = _mom > 0 and _mom[1] <= 0
+_sell_mom = _mom < 0 and _mom[1] >= 0
+
+// 3. ATR-Based Volatility Threshold
+_atr14 = ta.atr(14)
+_vol_ok = (high - low) > (0.5 * _atr14)
+
+// 4. Candle Confirmation
+_buy_cand = close > open and close > close[1]
+_sell_cand = close < open and close < close[1]
+
+// Combined Strategy Signals
+_cS_raw = _buy_rsi and _buy_mom and _vol_ok and _buy_cand
+_pS_raw = _sell_rsi and _sell_mom and _vol_ok and _sell_cand
+
+// --- Gap and Signal Processing (DO NOT TOUCH) ---
+var int _cld = 0
+bool _cC = false
+bool _pC = false
+
+if _cld <= 0
+    if _cS_raw
+        _cC := true
+        _cld := 5 
+    else if _pS_raw
+        _pC := true
+        _cld := 5
+else
+    _cld := _cld - 1 
+
+// --- Win/Loss Tracking Logic (DO NOT TOUCH) ---
+bool _dW_C = _cC[1] and close > open
+bool _dW_P = _pC[1] and close < open
+bool _iDW = _dW_C or _dW_P
+
+bool _dL_C = _cC[1] and close <= open
+bool _dL_P = _pC[1] and close >= open
+
+bool _mW_C = _dL_C[1] and close > open
+bool _mW_P = _dL_P[1] and close < open
+bool _iMW = _mW_C or _mW_P
+
+bool _mL_C = _dL_C[1] and close <= open
+bool _mL_P = _dL_P[1] and close >= open
+bool _iLF = _mL_C or _mL_P
+
+bool _iW = _iDW or _iMW
+
+int _lb = 300
+bool _iWd = (last_bar_index - bar_index) <= _lb
+
+_aV = ta.atr(14)
+_bG = _aV * 0.65
+
+// Plotting Signals with 'UP'/'DOWN' Text
+plotshape(_iWd and _cC ? low - _bG : na, title="B_B", style=shape.labelup, location=location.absolute, color=color.new(#089981, 0), text="UP", textcolor=color.white, size=size.normal)
+plotshape(_iWd and _pC ? high + _bG : na, title="S_B", style=shape.labeldown, location=location.absolute, color=color.new(#f23645, 0), text="DOWN", textcolor=color.white, size=size.normal)
+
+plotchar(_iWd and _iW, title="W_T", char='✔️', location=location.abovebar, color=color.green, size=size.small)
+plotchar(_iWd and _iLF, title="L_C", char='✖️', location=location.abovebar, color=color.red, size=size.small)
+
+// --- Telegram Dashboard (DO NOT TOUCH) ---
+var table _tB = table.new(position.top_right, 2, 6, border_width=2, border_color=color.new(color.gray, 50), bgcolor=color.new(#000000, 0))

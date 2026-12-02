@@ -1,0 +1,151 @@
+﻿//@version=6
+import RezzoRedPriest/signalLib_yashgode9/1 as signalLib
+
+indicator(title = 'BS-GR-Combo Non-Repaint', shorttitle = 'BS-GR-NR', overlay = true, format = format.price, max_labels_count = 200, max_lines_count = 500)
+
+//–––––––––––––– BUY/SELL SIGNAL BLOCK ––––––––––––––//
+DEPTH_ENGINE     = input.int(30, 'ENGINE DEPTH',     minval = 1, step = 1, group = 'signalLib Configuration')
+DEVIATION_ENGINE = input.int(5,  'ENGINE DEVIATION', minval = 1, step = 1, group = 'signalLib Configuration')
+BACKSTEP_ENGINE  = input.int(5,  'ENGINE BACKSTEP',  minval = 2, step = 1, group = 'signalLib Configuration')
+
+// Converted repaint to a toggle input (defaulted to false for non-repainting)
+repaint          = input.bool(false, 'Repaint Signals (Live Updating)', group = 'signalLib Configuration')
+extend           = input.bool(false, 'Extend Lines', group = 'signalLib Configuration')
+
+labels     = input(0,        'Labels Transparency', group = 'Labels')
+buycolor   = input(#03ff85, 'Buy Color',   group = 'Colors')
+sellcolor  = input(#fc0808, 'Sell Color', group = 'Colors')
+buycolor1  = #000000
+sellcolor1 = #000000
+
+labelsize__0 = input.int(3, 'Label Size', minval = 1, maxval = 5, group = 'Labels')
+labelsize    = switch labelsize__0
+    1 => size.tiny
+    2 => size.small
+    3 => size.normal
+    4 => size.large
+    5 => size.huge
+
+[direction, zee1, zee2] = signalLib.signalLib(low, high, DEPTH_ENGINE, DEVIATION_ENGINE, BACKSTEP_ENGINE)
+dirChanged = direction != direction[1]   // direction change flag
+
+// variables
+var float lastPoint = na
+var float field_1   = na
+var float field_2   = na
+var float field_3   = na
+
+field_0 = zee1.price
+if dirChanged
+    field_1   := zee1.price
+    lastPoint := field_1[1]
+
+line  zeezee = na
+label point  = na
+
+if repaint
+    // Repainting mode (Live updating)
+    point := label.new(zee2,
+                        direction < 0 ? 'Buy Point' : 'Sell Point',
+                        xloc.bar_time, yloc.price,
+                        color.new(direction < 0 ? buycolor : sellcolor, labels),
+                        direction  > 0 ? label.style_label_down
+                                     : label.style_label_up,
+                        color.new(direction > 0 ? buycolor1 : sellcolor1, labels),
+                        labelsize)
+
+    if direction == direction[1]
+        line.delete(zeezee[1])
+        label.delete(point[1])
+    else
+        line.set_extend(zeezee[1], extend.none)
+else
+    // Non-repainting mode (Locks signal on confirmed bar change)
+    if dirChanged
+        field_2 := zee2.price
+        field_3 := zee2.price
+        point := label.new(zee2[1], direction[1] < 0 ? 'Buy Point' : 'Sell Point', xloc.bar_time, yloc.price,  color.new(direction[1] < 0 ? buycolor : sellcolor, labels), direction[1] > 0 ? label.style_label_down : label.style_label_up, color.new(direction[1] > 0 ? buycolor1 : sellcolor1, labels), labelsize)
+
+// Alerts
+if dirChanged
+    alert(direction > 0 ? "Sell signal generated!!!"
+                        : "Buy signal generated!!!",
+             alert.freq_once_per_bar_close)
+
+//–––––––––––––– GRADIENT RANGE BLOCK ––––––––––––––//
+// INPUT PARAMETERS
+show_range         = input.bool(true,  "Display:", group = "PRICE RANGE",        inline = "Range")
+box_len            = input.int (200,   "",         group = "PRICE RANGE",        inline = "Range", maxval = 250)
+
+mean_rev           = input.bool(true,  "Display:", group = "Mean Reversion Points", inline = "Color")
+col_mr             = input.color(#ffffff, "",      group = "Mean Reversion Points", inline = "Color")
+
+display_candlesticks = input.bool(true,  "Display:", group = "Gradient Candlesticks", inline = "Color")
+col_top            = input.color(#c305e5, "",      group = "Gradient Candlesticks", inline = "Color")
+col_bot            = input.color(color.lime, "",   group = "Gradient Candlesticks", inline = "Color")
+
+// ARRAYS AND CONSTANTS
+H      = array.new<float>(box_len)
+values = array.new<float>(box_len)
+points = array.new<chart.point>()
+atr    = ta.atr(200) * 0.05
+
+//–––– Mean Reversion Helper ––––
+draw_circle(bool isHigh, int mult_x, int mult_y, int offset) =>
+    points.clear()
+    float source = isHigh ? high[offset + 1] : low[offset + 1]
+    float angle  = 0.0
+    for j = 1 to 11
+        int   x = int(math.round(2 * mult_x * math.sin(angle))) + bar_index - 1 - offset
+        float y = atr * mult_y * math.cos(angle) + source
+        angle   := angle + math.pi / 5
+        points.push(chart.point.from_index(x, y))
+    polyline.new(points, curved = false, line_color = col_mr, line_width = 1, force_overlay = false)
+
+// CALCULATIONS
+[_, _, adx] = ta.dmi(14, 17)
+ranging     = adx <= 35
+
+if barstate.islast
+    // save history
+    for i = 0 to box_len
+        H.push(close[i])
+
+    // range extremes
+    h = H.max()
+    l = H.min()
+    m = (h + l) / 2
+
+    //–– Draw range box and middle line
+    if show_range
+        box.delete(box.new(bar_index - box_len, h, bar_index, l,  border_color = color.gray,  border_width = 1, bgcolor = color.new(color.gray, 90))[1])
+        line.delete(line.new(bar_index - box_len, m, bar_index, m, color = color.gray,  style = line.style_dashed)[1])
+
+    // values for gradient coloring
+    for i = 0 to box_len - 1
+        values.set(i, m - close[i])
+
+    // Gradient candlesticks
+    if display_candlesticks
+        vMin = values.min()
+        vMax = values.max()
+        for i = 0 to box_len - 1
+            c_ = color.from_gradient(values.get(i), vMin, vMax, col_top, col_bot)
+            line.new(bar_index - i, high[i],   bar_index - i, low[i],   color = c_, width = 1, force_overlay = true) // wicks
+            line.new(bar_index - i, open[i],   bar_index - i, close[i], color = c_, width = 5, force_overlay = true) // bodies
+
+    // status label
+    label.delete(label.new(bar_index, l,
+                            ranging ? "🟢 Ranging" : "🟡 Trending",
+                            style = label.style_label_left,
+                            color = color(na),
+                            textcolor = chart.fg_color)[1])
+
+    // Mean reversion circles
+    for i = 0 to box_len - 10
+        if ranging and mean_rev
+            if high[i + 1] > h and high[i] < h
+                draw_circle(true,  2, 15, i)  // reversal at high
+            if low[i + 1]  < l and low[i] > l
+                draw_circle(false, 2, 15, i)  // reversal at low
+//–––––––––––––– End of Script ––––––––––––––//

@@ -1,0 +1,54 @@
+//@version=5
+indicator("Twin Range Filter", overlay=true)
+
+source = input(defval=close, title="Source")
+
+// --- EMA Settings & Plotting ---
+showEMA = input.bool(title="Show EMA Lines", defval=true)
+emaFastLen = input.int(title="Fast EMA Period", defval=8)
+emaSlowLen = input.int(title="Slow EMA Period", defval=21)
+
+emaFast = ta.ema(source, emaFastLen)
+emaSlow = ta.ema(source, emaSlowLen)
+
+plot(showEMA ? emaFast : na, title="Fast EMA", color=color.aqua, linewidth=2)
+plot(showEMA ? emaSlow : na, title="Slow EMA", color=color.orange, linewidth=2)
+// -------------------------------
+
+// --- Core Strategy Settings (MACD + RSI Trend Momentum) ---
+macdFast = input.int(title="MACD Fast Length", defval=12)
+macdSlow = input.int(title="MACD Slow Length", defval=26)
+macdSignal = input.int(title="MACD Signal Length", defval=9)
+
+rsiLength = input.int(title="RSI Length", defval=14)
+rsiThreshold = input.int(title="RSI Trend Threshold", defval=50)
+
+// --- Calculations ---
+[macdLine, signalLine, _] = ta.macd(source, macdFast, macdSlow, macdSignal)
+rsiVal = ta.rsi(source, rsiLength)
+
+// Determine Trend States
+isBullish = macdLine > signalLine and rsiVal > rsiThreshold
+isBearish = macdLine < signalLine and rsiVal < rsiThreshold
+
+// Core Strategy Signals
+longCond = ta.crossover(macdLine, signalLine) and rsiVal > 45
+shortCond = ta.crossunder(macdLine, signalLine) and rsiVal < 55
+
+var int CondIni = 0
+CondIni := longCond ? 1 : shortCond ? -1 : CondIni[1]
+
+long = longCond and CondIni[1] == -1
+short = shortCond and CondIni[1] == 1
+
+// --- Dynamic Bar Coloring ---
+barColor = isBullish ? color.new(color.teal, 15) : isBearish ? color.new(color.maroon, 15) : color.new(color.gray, 50)
+barcolor(barColor)
+
+// Plotting with Customized Texts
+plotshape(long, title="DOWN Signal", text="DOWN", style=shape.labeldown, textcolor=color.white, size=size.tiny, location=location.abovebar, color=color.red)
+plotshape(short, title="UP Signal", text="UP", style=shape.labelup, textcolor=color.black, size=size.tiny, location=location.belowbar, color=color.lime)
+
+// Alerts
+alertcondition(long, title="Long Alert", message="BUY NOW")
+alertcondition(short, title="Short Alert", message="SELL NOW")
